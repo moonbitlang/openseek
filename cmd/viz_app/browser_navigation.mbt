@@ -39,19 +39,109 @@ fn visible_elements(selector : String) -> Array[@dom.Element] {
 }
 
 ///|
+priv struct PositionAnchor {
+  element : @dom.Element
+  seq : Double
+}
+
+///|
+priv struct PositionSegment {
+  element : @dom.Element
+  seq : Double
+}
+
+///|
+priv struct PositionIndex {
+  mut dirty : Bool
+  mut anchors : Array[PositionAnchor]
+  mut segments : Array[PositionSegment]
+  mut current_segment : @dom.Element?
+  mut current_seq : Double?
+}
+
+///|
+let position_index : Ref[PositionIndex] = Ref({
+  dirty: true,
+  anchors: [],
+  segments: [],
+  current_segment: None,
+  current_seq: None,
+})
+
+///|
+let position_observer : Ref[@dom.MutationObserver?] = Ref(None)
+
+///|
+fn position_index_refresh() -> Unit {
+  let index = position_index.val
+  index.anchors = visible_elements("[id^='seq-']").filter_map(element => {
+    guard element.get_attribute("id") is Some(id) else { return None }
+    Some(
+      ({ element, seq: browser_number(id[4:].to_owned()), } : PositionAnchor),
+    )
+  })
+  index.segments = @dom.document()
+    .query_selector_all(".step-seg")
+    .iter()
+    .filter_map(element => {
+      guard element.get_attribute("data-seq") is Some(value) else {
+        return None
+      }
+      Some(({ element, seq: browser_number(value), } : PositionSegment))
+    })
+    .collect()
+  index.current_segment = None
+  index.current_seq = None
+  for segment in index.segments {
+    if has_class(segment.element, "current") {
+      index.current_segment = Some(segment.element)
+      index.current_seq = Some(segment.seq)
+      break
+    }
+  }
+  index.dirty = false
+}
+
+///|
+fn ensure_position_index() -> Unit {
+  if position_index.val.dirty {
+    position_index_refresh()
+  }
+}
+
+///|
+fn invalidate_position_index() -> Unit {
+  position_index.val.dirty = true
+}
+
+///|
+fn first_anchor_at_or_after(want : Double) -> PositionAnchor? {
+  ensure_position_index()
+  let anchors = position_index.val.anchors
+  let mut low = 0
+  let mut high = anchors.length()
+  while low < high {
+    let middle = (low + high) / 2
+    if anchors[middle].seq < want {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  if low < anchors.length() {
+    Some(anchors[low])
+  } else {
+    anchors.last()
+  }
+}
+
+///|
 fn nearest_seq(want : Double) -> @dom.Element? {
   if @dom.document().get_element_by_id("seq-\{want}").to_option() is Some(exact) &&
     exact.get_client_rects().length() > 0 {
     return Some(exact)
   }
-  let anchors = visible_elements("[id^='seq-']")
-  for element in anchors {
-    if element.get_attribute("id") is Some(id) &&
-      decimal_prefix(id[4:].to_owned()) >= want {
-      return Some(element)
-    }
-  }
-  anchors.last()
+  first_anchor_at_or_after(want).map(anchor => anchor.element)
 }
 
 ///|
@@ -77,37 +167,58 @@ fn restore_scroll_to_hash_seq() -> Unit {
 
 ///|
 fn mark_scrubber(seq : Double) -> Unit {
-  let mut current : @dom.Element? = None
-  for segment in @dom.document().query_selector_all(".step-seg") {
-    toggle_class(segment, "current", false)
-    if segment.get_attribute("data-seq") is Some(value) &&
-      browser_number(value) <= seq {
-      current = Some(segment)
+  ensure_position_index()
+  let index = position_index.val
+  if index.current_seq is Some(current) && current == seq {
+    return
+  }
+  if index.current_segment is Some(previous) {
+    toggle_class(previous, "current", false)
+  }
+  let segments = index.segments
+  let mut low = 0
+  let mut high = segments.length()
+  while low < high {
+    let middle = (low + high) / 2
+    if segments[middle].seq <= seq {
+      low = middle + 1
+    } else {
+      high = middle
     }
   }
-  if current is Some(segment) {
-    toggle_class(segment, "current", true)
+  if low > 0 {
+    let current = segments[low - 1]
+    toggle_class(current.element, "current", true)
+    index.current_segment = Some(current.element)
+    index.current_seq = Some(current.seq)
+  } else {
+    index.current_segment = None
+    index.current_seq = None
   }
 }
 
 ///|
 fn track_scroll_position() -> Unit {
-  let anchors = visible_elements("[id^='seq-']")
+  ensure_position_index()
+  let anchors = position_index.val.anchors
   guard anchors.get(0) is Some(first) else { return }
   let mut best = first
-  for element in anchors {
+  let mut low = 0
+  let mut high = anchors.length() - 1
+  while low <= high {
+    let middle = (low + high) / 2
     // This reading line must stay below the CSS scroll-margin-top (105px).
-    if element.get_bounding_client_rect().get_top() > 110 {
-      break
+    if anchors[middle].element.get_bounding_client_rect().get_top() <= 110 {
+      best = anchors[middle]
+      low = middle + 1
+    } else {
+      high = middle - 1
     }
-    best = element
   }
-  guard best.get_attribute("id") is Some(id) else { return }
-  let seq = id[4:].to_owned()
-  if hash_param("seq") != Some(seq) {
-    set_hash_value("seq", seq)
+  if hash_param("seq") != Some(best.seq.to_string()) {
+    set_hash_value("seq", best.seq.to_string())
   }
-  mark_scrubber(browser_number(seq))
+  mark_scrubber(best.seq)
 }
 
 ///|
@@ -166,6 +277,27 @@ fn install_position_tracker() -> Unit {
   hide_tip()
   if document.get_body() is Some(body) {
     body.append_child(tip.as_node())
+  }
+  let observer = @dom.MutationObserver::new((_, _) => {
+    invalidate_position_index()
+    let _ = @dom.window().request_animation_frame(_ => {
+      if position_index.val.dirty {
+        position_index_refresh()
+        if hash_param("seq") is Some(value) {
+          mark_scrubber(browser_number(value))
+        }
+      }
+    })
+  })
+  position_observer.val = Some(observer)
+  if document.get_document_element() is Some(root) {
+    observer.observe(
+      root.as_node(),
+      child_list=true,
+      subtree=true,
+      attributes=true,
+      attribute_filter=["open", "id", "data-seq", "hidden"],
+    )
   }
   events.add_event_listener("mouseover", event => {
     guard event.target().to_element() is Some(target) &&
