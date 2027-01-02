@@ -251,15 +251,13 @@ test('an independent run is stoppable when it arrives before the project list', 
     .toBe('existing-run');
 });
 
-test('No Project can start a draft with an empty project list', async ({ page }) => {
+test('an empty project list starts an independent draft automatically', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.workspaces = [];
   app.liveSessions = [];
   await app.install();
   host(app);
   await app.goto();
-  await page.locator('#session-tray-project-trigger').click();
-  await page.locator('#session-tray-no-project').click();
   const task = page.locator('#task');
   await task.fill('Draft without projects');
   app.notify('workspace.changed', { workspaces: app.projects(['/added']), chat_root: app.chatRoot });

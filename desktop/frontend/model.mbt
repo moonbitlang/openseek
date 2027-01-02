@@ -3660,8 +3660,19 @@ fn DeviceState::with_catalog(
 }
 
 ///|
-/// Keep the selected conversation group or project. A fresh connection
-/// still opens the first available project.
+/// Start outside a project on hosts that support independent conversations.
+fn DeviceState::default_store(self : DeviceState) -> @common.Uri? {
+  if self.conversation_workspace is Some(group) {
+    return Some(group)
+  }
+  self.workspaces
+  .iter()
+  .find_first(ws => !ws.missing && !self.is_chat_workspace(ws.uri))
+  .map(ws => ws.uri)
+}
+
+///|
+/// Keep the selected conversation group or project.
 fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
   match self.active_store {
     Some(project) =>
@@ -3670,8 +3681,7 @@ fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
       } else {
         Some(project)
       }
-    None =>
-      self.workspaces.iter().find_first(ws => !ws.missing).map(ws => ws.uri)
+    None => self.default_store()
   }
 }
 
@@ -3698,10 +3708,7 @@ fn DeviceState::draft_store(self : DeviceState) -> @common.Uri? {
     !self.is_chat_workspace(project) {
     return Some(project)
   }
-  self.workspaces
-  .iter()
-  .find_first(ws => !ws.missing && !self.is_chat_workspace(ws.uri))
-  .map(ws => ws.uri)
+  self.default_store()
 }
 
 ///|
