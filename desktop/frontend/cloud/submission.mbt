@@ -32,6 +32,14 @@ fn Conversation::admit_prompt(
     !prompt.known_tasks.contains(task) else {
     return (self, false)
   }
+  // A new task while we are still preparing must belong to another
+  // submission. Restore this draft before its next upload can be scheduled.
+  guard prompt.phase is Dispatched else {
+    return (
+      self.cancel_input(Turn(self.send_request), Some(Notice::Failure(Busy))),
+      false,
+    )
+  }
   let recorded = self.records.any(record => {
     record.kind == "user" && record.task_id == task
   })
@@ -55,7 +63,6 @@ fn Conversation::admit_prompt(
       sending: false,
       pending: None,
       admitted_prompts,
-      uploads: [],
       submission_sequence: self.submission_sequence +
       (if submitted_draft { 1 } else { 0 }),
       initial_submission: if submitted_draft {
@@ -100,7 +107,9 @@ fn Conversation::promote_queued_prompt(
           self.control_inputs
           .iter()
           .find_first(input => {
-            input.submission_id() == id && input.operation is QueueAdd(..)
+            input.phase is Dispatched &&
+            input.submission_id() == id &&
+            input.operation is QueueAdd(..)
           })
           .bind(input => {
             match input.operation {
@@ -322,20 +331,66 @@ fn State::submit_command(
 }
 
 ///|
-/// Called once observation is ready; reconnecting never repeats an HTTP handoff.
+fn State::reject_outgoing(
+  self : State,
+  id : String,
+  submission : PendingCommand,
+  error : Failure,
+  emit : @cmd.Emit[Msg],
+) -> (State, @cmd.Cmd) {
+  let conversation = self.conversations[id]
+  let next = self.replace(id, {
+    ..conversation,
+    outgoing: None,
+    controls: match submission.input {
+      Native(command) =>
+        conversation.controls.delivered(
+          command,
+          submission.request.to_string(),
+          @engine_session.Rejected,
+        )
+      Prompt(..) | Terminal(_) => conversation.controls
+    },
+    notice: match submission.input {
+      Prompt(..) | Native(_) => Some(Notice::Failure(error))
+      Terminal(_) => None
+    },
+  })
+  (
+    next,
+    match submission.input {
+      Terminal(shell) => emit(TerminalFailed(self.epoch, shell, error))
+      _ => @cmd.none
+    },
+  )
+}
+
+///|
+/// A draft can wait for observation, client tools or the assigned checkout.
+/// Whichever arrives last performs the only HTTP handoff.
 fn State::send_pending(
   self : State,
   session : String,
   token : String?,
   emit : @cmd.Emit[Msg],
 ) -> (State, @cmd.Cmd) {
-  let conversation = self.conversations[session]
-  guard token is Some(token) && conversation.outgoing is Some(submission) else {
+  guard token is Some(token) &&
+    !self.is_draft(session) &&
+    !self.checking(session) &&
+    self.conversations.get(session) is Some(conversation) else {
     return (self, @cmd.none)
   }
-  guard !self.client_tools ||
-    conversation.client_tools_ready ||
-    submission.input is Terminal(_) else {
+  guard conversation.outgoing is Some(submission) else {
+    return (self, @cmd.none)
+  }
+  if !self.checkout_ready(session) {
+    return self.reject_outgoing(session, submission, WorktreeUnavailable, emit)
+  }
+  guard submission.input is Terminal(_) ||
+    (
+      conversation.last_seq is Some(_) &&
+      (!self.client_tools || conversation.client_tools_ready)
+    ) else {
     return (self, @cmd.none)
   }
   let request = submission.request
@@ -378,6 +433,7 @@ fn State::send_pending(
         pending: Some({
           content,
           preview: prompt_preview(draft, attachments),
+          phase: InputPhase::new(draft, attachments),
           known_tasks: tasks,
           first_history_offset: conversation.history_window.first_prompt_offset(),
           result_id,
@@ -386,77 +442,250 @@ fn State::send_pending(
       }
     }
   }
-  let effect = @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result : Result[ControlResult, Failure] = try {
-        let (command, task_id) = match submission.input {
-          Native(command) =>
-            (command, conversation.control.bind(c => c.active_task_id))
-          Terminal(_) => return
-          Prompt(draft~, attachments~, ..) => {
-            let prepared = prepare_submission(
-              token,
-              session,
-              draft,
-              attachments,
-              conversation.uploads,
-              (source, path) => {
-                scheduler.add(
-                  emit(
-                    AttachmentStored(self.epoch, session, request, source, path),
-                  ),
-                )
-              },
-            )
-            let content = prompt_content(prepared)
-            scheduler.add(
-              emit(
-                MessagePrepared(self.epoch, session, request, prepared, content),
-              ),
-            )
-            (@wire.Prompt(content~, submission_id=None), None)
-          }
+  let next = self.replace(session, conversation)
+  let (command, task) = match submission.input {
+    Native(command) =>
+      (command, conversation.control.bind(c => c.active_task_id))
+    Prompt(content~, ..) if conversation.pending
+      is Some({ phase: Dispatched, .. }) =>
+      (@wire.Prompt(content~, submission_id=None), None)
+    Prompt(..) | Terminal(_) => return (next, @cmd.none)
+  }
+  (next, next.deliver_command(session, request, command, task, token, emit))
+}
+
+///|
+#derive(Eq)
+pub enum SubmissionTarget {
+  Turn(Int32)
+  Followup(String, String)
+}
+
+///|
+/// Both a first prompt and a follow-up own their input until HTTP handoff.
+/// There is no second queue of file operations or completed uploads.
+fn Conversation::each_unsent(
+  self : Conversation,
+  visit : (SubmissionTarget, InputPhase) -> Unit,
+) -> Unit {
+  if self.pending is Some(prompt) && !(prompt.phase is Dispatched) {
+    visit(Turn(self.send_request), prompt.phase)
+  }
+  for input in self.control_inputs {
+    if !(input.phase is Dispatched) {
+      visit(Followup(input.task_id, input.key), input.phase)
+    }
+  }
+}
+
+///|
+fn Conversation::cancel_input(
+  self : Conversation,
+  target : SubmissionTarget,
+  notice : Notice?,
+) -> Conversation {
+  match target {
+    Turn(_) => {
+      let chat = if self.generating { self } else { self.clear_progress() }
+      {
+        ..chat,
+        sending: false,
+        pending: None,
+        notice,
+        history_required: chat.generating,
+      }
+    }
+    Followup(_, key) => self.reject_control(key, notice)
+  }
+}
+
+///|
+fn State::finish_input(
+  self : State,
+  session : String,
+  target : SubmissionTarget,
+  result : Result[@wire.Content, Failure],
+  token : String,
+  emit : @cmd.Emit[Msg],
+) -> (State, @cmd.Cmd) {
+  guard self.conversations.get(session) is Some(chat) else {
+    return (self, @cmd.none)
+  }
+  let current = match target {
+    Turn(request) => {
+      guard chat.sending &&
+        chat.send_request == request &&
+        chat.pending is Some(prompt) &&
+        !(prompt.phase is Dispatched) else {
+        return (self, @cmd.none)
+      }
+      chat.task.map_or(true, task => prompt.known_tasks.contains(task))
+    }
+    Followup(task, key) => {
+      guard chat.control_inputs.any(input => {
+        input.key == key &&
+        input.task_id == task &&
+        !(input.phase is Dispatched)
+      }) else {
+        return (self, @cmd.none)
+      }
+      chat.task == Some(task)
+    }
+  }
+  let fail = (error : Failure) => {
+    let notice = if error is WorktreeUnavailable &&
+      self.checkout_missing(session) {
+      None
+    } else {
+      Some(Notice::Failure(error))
+    }
+    let next = self.replace(session, chat.cancel_input(target, notice))
+    match error {
+      Unauthorized => ({ ..next, needs_sign_in: true, }, @cmd.none)
+      Busy => next.load(session, Some(token), emit)
+      WorktreeUnavailable if result is Err(_) =>
+        next.load_checkout(session, Some(token), emit, reason=Refused)
+      _ => (next, @cmd.none)
+    }
+  }
+  guard current && self.can_compose(session) else { return fail(Busy) }
+  let content = match result {
+    Err(error) => return fail(error)
+    Ok(content) => content
+  }
+  let waiting = self.checking(session)
+  if !waiting && !self.checkout_ready(session) {
+    return fail(WorktreeUnavailable)
+  }
+  let phase = if waiting { Prepared(content) } else { Dispatched }
+  match target {
+    Turn(request) => {
+      let pending = { ..chat.pending.unwrap(), content, phase, }
+      let next = self.replace(session, { ..chat, pending: Some(pending), })
+      if waiting {
+        return (next, @cmd.none)
+      }
+      (
+        next,
+        next.deliver_command(
+          session,
+          request,
+          @wire.Prompt(content~, submission_id=None),
+          None,
+          token,
+          emit,
+        ),
+      )
+    }
+    Followup(_, key) => {
+      let inputs = chat.control_inputs.map(input => {
+        if input.key != key {
+          return input
         }
-        Ok(
-          send_command(
-            token,
-            session,
-            command,
-            task_id?,
-            client_id?=self.client_id,
-          ),
+        let operation = match input.operation {
+          Steer(..) => Steer(submission_id=key, content~)
+          QueueAdd(..) => QueueAdd(id=key, content~)
+          QueueEdit(id~, ..) => QueueEdit(id~, content~)
+          other => other
+        }
+        { ..input, operation, phase, }
+      })
+      let input = inputs.iter().find_first(input => input.key == key).unwrap()
+      let next = self.replace(session, { ..chat, control_inputs: inputs, })
+      if waiting {
+        return (next, @cmd.none)
+      }
+      (next, next.deliver_control(session, input, token, emit))
+    }
+  }
+}
+
+///|
+fn State::deliver_command(
+  self : State,
+  session : String,
+  request : Int32,
+  command : @wire.Command,
+  task_id : String?,
+  token : String,
+  emit : @cmd.Emit[Msg],
+) -> @cmd.Cmd {
+  run(emit, () => {
+    let result = Ok(
+      send_command(token, session, command, task_id?, client_id?=self.client_id),
+    ) catch {
+      @cloud_client.RequestError(failure) => Err(failure)
+      _ => Err(Unreachable)
+    }
+    match (command, result) {
+      (@wire.Prompt(..), Ok(Accepted)) =>
+        SendAccepted(self.epoch, session, request)
+      (@wire.Prompt(..), Ok(Rejected(_))) =>
+        SendFailed(self.epoch, session, request, Busy)
+      (@wire.Prompt(..), Err(error)) =>
+        SendFailed(self.epoch, session, request, error)
+      (_, Ok(reply)) =>
+        CommandFinished(
+          self.epoch,
+          session,
+          request.to_string(),
+          command,
+          reply,
         )
-      } catch {
-        @cloud_client.RequestError(failure) => Err(failure)
-        _ => Err(Unreachable)
-      }
-      let message = match (submission.input, result) {
-        (Terminal(_), _) => return
-        (Native(command), Ok(result)) =>
-          CommandFinished(
-            self.epoch,
-            session,
-            request.to_string(),
-            command,
-            result,
-          )
-        (Native(command), Err(failure)) =>
-          CommandFailed(
-            self.epoch,
-            session,
-            request.to_string(),
-            command,
-            failure,
-          )
-        (Prompt(..), Ok(Accepted)) => SendAccepted(self.epoch, session, request)
-        (Prompt(..), Ok(Rejected(_))) =>
-          SendFailed(self.epoch, session, request, Busy)
-        (Prompt(..), Err(failure)) =>
-          SendFailed(self.epoch, session, request, failure)
-      }
-      scheduler.add(emit(message))
-    })
-    |> ignore
+      (_, Err(error)) =>
+        CommandFailed(self.epoch, session, request.to_string(), command, error)
+    }
   })
-  (self.replace(session, conversation), effect)
+}
+
+///|
+/// A checkout can be shared. Cancel unsent inputs on loss and resume only
+/// those that actually waited for a fresh read, never a dispatched command.
+fn State::reconcile_inputs(
+  self : State,
+  before : State,
+  token : String,
+  emit : @cmd.Emit[Msg],
+) -> (State, @cmd.Cmd) {
+  let commands = []
+  let mut state = self
+  for session, chat in self.conversations {
+    guard self.checkout_project(session) is Some(project) &&
+      (
+        before.worktrees.get(project) != self.worktrees.get(project) ||
+        before.checking(session)
+      ) else {
+      continue
+    }
+    let checking = self.checking(session)
+    let waited = before.checking(session)
+    if !(self.binding(session) is Some({ present: true, .. })) &&
+      before.binding(session) is Some({ present: true, .. }) {
+      let mut cancelled = { ..chat, checkout_version: self.sequence, }
+      chat.each_unsent((target, _) => {
+        cancelled = cancelled.cancel_input(target, None)
+      })
+      state = state.replace(session, cancelled)
+    } else if waited && self.checkout_ready(session) {
+      chat.each_unsent((target, phase) => {
+        if phase is Prepared(content) {
+          let (next, cmd) = state.finish_input(
+            session,
+            target,
+            Ok(content),
+            token,
+            emit,
+          )
+          commands.push(cmd)
+          state = next
+        }
+      })
+    }
+    if !checking && chat.outgoing is Some(_) {
+      let (next, command) = state.send_pending(session, Some(token), emit)
+      commands.push(command)
+      state = next
+    }
+  }
+  (state, @cmd.batch(commands))
 }

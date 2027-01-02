@@ -111,19 +111,22 @@ pub fn command_result_settlements(
         settlements.push((owner, id, false))
       }
     }
-    if previous.pending is Some({ result_id: Some(id), known_tasks, .. }) {
+    if previous.pending is Some({ result_id: Some(id), known_tasks, phase, .. }) {
       let failed = message is SendFailed(epoch, target, request, _) &&
         epoch == before.epoch &&
         target == session &&
         request == previous.send_request
-      let admitted = current.pending is None &&
+      let admitted = phase is Dispatched &&
+        current.pending is None &&
         (
           current.task.map_or(false, task => !known_tasks.contains(task)) ||
           current.records.any(record => {
             record.kind == "user" && !known_tasks.contains(record.task_id)
           })
         )
-      if failed || admitted {
+      if failed ||
+        admitted ||
+        (!(phase is Dispatched) && current.pending is None) {
         settlements.push((owner, id, admitted))
       }
     }

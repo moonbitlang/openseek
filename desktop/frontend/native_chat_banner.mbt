@@ -26,12 +26,20 @@ fn Model::native_chat_banner(self : Model) -> NativeSurface? {
       self.cloud_identity() is Some(Cloud(account~, session~)) =>
       Some(
         archived(
-          CloudAction(@cloud.Edit(account~, session~, edit=Archive(false))),
+          SetArchived(Cloud(account~, session~), false),
           !self.cloud.metadata_saves.contains(session),
         ),
       )
     Transcript(conversation=conv, ..) if conv.is_archived_read_only() =>
-      Some(archived(UnarchiveSession(conv.device, conv.session_id), true))
+      Some(
+        archived(
+          SetArchived(
+            Host({ channel: conv.device, session: conv.session_id, }),
+            false,
+          ),
+          true,
+        ),
+      )
     Transcript(conversation=conv, ..) if self.scheduled_session_read_only(conv) =>
       Some({
         form,

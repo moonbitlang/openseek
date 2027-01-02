@@ -348,6 +348,13 @@ test "blank Cloud stages bytes locally and submits them without a workspace or f
     request.source is AttachmentBytes(name="report.pdf", data_base64="JVBERg=="),
   )
   assert_true(chosen.active(input).can_send(input))
+  let available = {
+    ..input,
+    workspace: Some(Directory(@common.Uri::file("/cloud-session"))),
+  }
+  let restored = chosen.active(available)
+  assert_true(restored.attachment_requests == [request])
+  assert_true(restored.reconciled(input).attachment_requests == [request])
   assert_true(
     chosen.active(input).attachment_requests[0].phase
     is AttachmentStaged(name="report.pdf"),

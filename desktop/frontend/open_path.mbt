@@ -22,12 +22,10 @@ fn open_cloud_file(
     Some(_) => range
     None => parsed_range
   }
-  guard owner is @interop.Cloud(account~, session~) &&
+  guard owner is @interop.Cloud(..) &&
     model.cloud_identity() == Some(owner) &&
     !target_path.contains("://") &&
     ctx.owner == owner &&
-    ctx.cloud_files is Some(_) &&
-    ctx.root() is Some(workspace_root) &&
     @workspace_file_ref.parse(
       @workspace_file_ref.FenceLanguage,
       target_path,
@@ -38,13 +36,17 @@ fn open_cloud_file(
   }
   let (root, relative) = match reference.artifact_path() {
     Some(relative) => {
-      guard @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
-        is Some(artifact_root) else {
+      guard ctx.cloud_artifact_root() is Some(artifact_root) else {
         return (@cmd.none, model)
       }
       (artifact_root, @pathx.Relative(relative))
     }
-    None => (workspace_root, @pathx.Relative(reference.normalized_path()))
+    None => {
+      guard ctx.root() is Some(workspace_root) else {
+        return (@cmd.none, model)
+      }
+      (workspace_root, @pathx.Relative(reference.normalized_path()))
+    }
   }
   open_cloud_relative(
     dispatch,

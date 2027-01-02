@@ -31,7 +31,7 @@ fn accepts_download(
 ) -> Bool {
   ctx.owner == owner &&
   state.owner == Some(owner) &&
-  ctx.cloud_files is Some({ epoch: current, .. }) &&
+  ctx.file_access(path) is Some({ epoch: current, .. }) &&
   current == auth_epoch &&
   state.download_generation == generation &&
   state.download == Some(path)
@@ -47,7 +47,7 @@ fn start_download(
 ) -> (@cmd.Cmd, State) {
   guard ctx.owner is @interop.Cloud(account~, session~) &&
     state.owner == Some(ctx.owner) &&
-    ctx.cloud_files is Some(access) &&
+    ctx.file_access(path) is Some(access) &&
     ctx.cloud_file_target(path) is Some((scope, relative)) &&
     state.download is None else {
     return (@cmd.none, state)

@@ -8,7 +8,7 @@ fn State::engine_event(
   frame : EngineFrame,
   token : String?,
   emit : @cmd.Emit[Msg],
-) -> (State, @cmd.Cmd, String?) {
+) -> (State, @cmd.Cmd, PageAction?) {
   let conversation = self.conversations[session]
   guard frame.session_id == session &&
     conversation.last_seq is Some(seq) &&

@@ -1866,7 +1866,7 @@ priv struct Model {
   // answer about this chat may open the confirmation, and only once: an
   // answer overtaken by a later click must not put another chat's dialog
   // under the user's pointer.
-  delete_pending : (@interop.ChannelId, ArchiveRecordKey)?
+  delete_pending : DeleteRecord?
   // Confirmed live and archived deletes still out with the host, one entry
   // per request, keyed by the conversation the user chose. They outlive later
   // clicks, so a deletion the host announces for that conversation or one of
@@ -2493,21 +2493,17 @@ priv enum Msg {
   NewChatIn(@interop.ChannelId, @common.Uri?)
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
-  ConfirmArchiveDiscard
+  ConfirmArchiveDiscard(ArchiveConfirm)
   CancelArchiveDiscard
-  // Archive a conversation on its device: the host moves its durable
-  // record into the store's `archived` twin and the sidebar moves the row
-  // under the Archived group.
-  ArchiveSession(@interop.ChannelId, String)
-  // Restore an archived conversation into its device's live list.
-  UnarchiveSession(@interop.ChannelId, String)
+  // Archive or restore the row's own conversation without changing focus.
+  SetArchived(@interop.ConversationIdentity, Bool)
   // Ask for, confirm, or cancel permanent deletion of a live or an archived
   // conversation. An archived row stages its confirmation at once; a live
   // row first asks the host what goes with it (`DeleteChecked`). The
   // confirmation's display title comes from the listed record itself.
   DeleteSession(@interop.ChannelId, ArchiveRecordKey, ConversationRecord)
-  ConfirmDeleteSession
-  DeleteCloudSession(account~ : String, session~ : String)
+  ConfirmDeleteSession(DeleteDialogState)
+  DeleteCloudSession(account~ : String, session~ : String, confirmed~ : Bool)
   CancelDeleteSession
   ConversationRenameRequested(
     id~ : @conversation.Id,
@@ -4838,7 +4834,7 @@ fn Model::file_panel_visible(self : Model) -> Bool {
   guard self.right_panel_open else { return false }
   guard self.cloud_selected() else { return true }
   let ctx = file_ctx(self)
-  ctx.cloud_files is Some(_) || ctx.previewing_attachment()
+  ctx.cloud_files is Some(_) || ctx.has_independent_preview()
 }
 
 ///|

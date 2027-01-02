@@ -459,7 +459,7 @@ priv enum CommandKind {
   SessionExited(channel~ : Connection, id~ : String, code~ : Int32)
   DisconnectHost(channel~ : @interop.ChannelId)
   DisconnectCloudAccount(account~ : String, epoch~ : Int32)
-  RetireSession(channel~ : @interop.ChannelId, session~ : String)
+  RetireSession(channel~ : Connection, session~ : String)
 }
 
 ///|
@@ -513,7 +513,7 @@ pub fn Command::disconnect_cloud_account(
 
 ///|
 pub fn Command::retire_session(
-  channel~ : @interop.ChannelId,
+  channel~ : Connection,
   session~ : String,
 ) -> Command {
   { kind: RetireSession(channel~, session~), }

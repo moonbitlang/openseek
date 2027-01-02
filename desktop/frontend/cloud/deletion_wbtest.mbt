@@ -51,7 +51,7 @@ test "deletion retires history and late list or poll responses" {
   let initial = deletion_state()
   let (pending, _, _) = update(
     initial,
-    Delete("a"),
+    Delete("a", Confirm(None)),
     _ => @cmd.none,
     token="fixture",
     navigation=0,
@@ -115,7 +115,7 @@ test "deletion retires history and late list or poll responses" {
 test "delete replies belong to the request and account epoch" {
   let (pending, _, _) = update(
     deletion_state(),
-    Delete("a"),
+    Delete("a", Confirm(None)),
     _ => @cmd.none,
     token="fixture",
     navigation=0,
@@ -160,7 +160,7 @@ test "generation and sends block deletion and a pending delete blocks sends" {
     assert_false(state.can_delete("a"))
     let (unchanged, _, _) = update(
       state,
-      Delete("a"),
+      Delete("a", Confirm(None)),
       _ => @cmd.none,
       token="fixture",
       navigation=0,
@@ -169,7 +169,7 @@ test "generation and sends block deletion and a pending delete blocks sends" {
   }
   let (pending, _, _) = update(
     state,
-    Delete("a"),
+    Delete("a", Confirm(None)),
     _ => @cmd.none,
     token="fixture",
     navigation=0,
@@ -192,7 +192,7 @@ test "generation and sends block deletion and a pending delete blocks sends" {
 test "delete failures preserve the conversation and only 401 expires credentials" {
   let (pending, _, _) = update(
     deletion_state(),
-    Delete("a"),
+    Delete("a", Confirm(None)),
     _ => @cmd.none,
     token="fixture",
     navigation=0,

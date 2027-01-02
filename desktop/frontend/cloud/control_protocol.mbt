@@ -269,6 +269,14 @@ pub enum ControlResult {
 }
 
 ///|
+fn ControlResult::refused(reason : String) -> ControlResult raise RequestError {
+  if reason == "worktree_unavailable" {
+    raise @cloud_client.RequestError(WorktreeUnavailable)
+  }
+  Rejected(reason)
+}
+
+///|
 fn QueueRequest::decode_reply(
   self : QueueRequest,
   status : Int32,
@@ -285,7 +293,7 @@ fn QueueRequest::decode_reply(
       task_id == self.task_id else {
       raise @cloud_client.RequestError(Malformed)
     }
-    return Rejected(error)
+    return ControlResult::refused(error)
   }
   guard json is { "accepted": True, "task_id": String(task_id), .. } &&
     task_id == self.task_id else {

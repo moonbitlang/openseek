@@ -2314,11 +2314,7 @@ fn view(
             model.cloud_identity() is Some(@interop.Cloud(account~, session~)) {
             archived_read_only_view(
               locale=model.locale,
-              dispatch(
-                CloudAction(
-                  @cloud.Edit(account~, session~, edit=Archive(false)),
-                ),
-              ),
+              dispatch(SetArchived(Cloud(account~, session~), false)),
               disabled=model.cloud.metadata_saves.contains(session),
             )
           } else if model.scheduled_cloud_run() {
@@ -2436,7 +2432,12 @@ fn view(
           if conv.is_archived_read_only() {
             archived_read_only_view(
               locale=model.locale,
-              dispatch(UnarchiveSession(conv.device, conv.session_id)),
+              dispatch(
+                SetArchived(
+                  Host({ channel: conv.device, session: conv.session_id, }),
+                  false,
+                ),
+              ),
             )
           } else if @mobile_shell.owns(ChatBanner) &&
             model.scheduled_session_read_only(conv) {
@@ -2603,7 +2604,7 @@ fn view(
         refusal: confirm.refusal,
         conversation_noun: "chat",
         cancel: dispatch(CancelArchiveDiscard),
-        confirm: dispatch(ConfirmArchiveDiscard),
+        confirm: dispatch(ConfirmArchiveDiscard(confirm)),
       }),
     ),
     if @mobile_shell.owns(WorkspacePanel) {

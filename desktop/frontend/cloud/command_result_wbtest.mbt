@@ -104,7 +104,7 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
   }
   let (submitted, _, _) = update(
     idle,
-    Submit(owner, followup_draft),
+    SubmitAttachments(owner, followup_draft, [user_attachment]),
     @cmd.Emit(_ => @cmd.none),
     token="token",
     navigation=0,
@@ -125,18 +125,15 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
   assert_eq(preserved.initial_attachments, [user_attachment])
   let preserved_state = submitted.replace("session", preserved)
 
-  // Real MessagePrepared updates pending content while preserving user draft & attachments.
-  let prepared_content = @wire.Content([
-    Text("Prepared: " + followup_draft.prompt()),
-  ])
+  let prepared = { ..followup_draft, task: "Prepared", }
+  let prepared_content = prompt_content(prepared)
   let (prepared_state, _, _) = update(
     preserved_state,
-    MessagePrepared(
+    InputPrepared(
       preserved_state.epoch,
       "session",
-      preserved.send_request,
-      followup_draft,
-      prepared_content,
+      Turn(preserved.send_request),
+      Ok(prompt_content(prepared)),
     ),
     @cmd.Emit(_ => @cmd.none),
     token="token",
@@ -181,11 +178,11 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
   // pending submission, keeps the user's draft intact, and allows re-sending the
   // identical follow-up with preserve_draft set.
   let (failed_state, _, _) = update(
-    preserved_state,
+    prepared_state,
     SendFailed(
-      preserved_state.epoch,
+      prepared_state.epoch,
       "session",
-      preserved.send_request,
+      after_prepare.send_request,
       Http(500),
     ),
     @cmd.Emit(_ => @cmd.none),
@@ -300,12 +297,12 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
   // Active queue_edit switches primary_action to SaveQueue; without queue_edit
   // both Steer and Queue report steer_available=true and queue_available=true.
   assert_true(
-    before.control_primary_action(@composer.Queue)
+    before.control_primary_action(@composer.Queue, ready=true)
     is @composer.Running(submit=SaveQueue, ..),
   )
   let without_edit = { ..before, queue_edit: None, }
   assert_true(
-    without_edit.control_primary_action(@composer.Steer)
+    without_edit.control_primary_action(@composer.Steer, ready=true)
     is @composer.Running(
       steer_available=true,
       queue_available=true,
@@ -314,7 +311,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
     ),
   )
   assert_true(
-    without_edit.control_primary_action(@composer.Queue)
+    without_edit.control_primary_action(@composer.Queue, ready=true)
     is @composer.Running(
       steer_available=true,
       queue_available=true,
@@ -362,7 +359,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
   assert_eq(steered_conv.initial_submission, Some(user_draft))
   assert_eq(steered_conv.initial_attachments, [user_attachment])
   assert_true(
-    steered_conv.control_context()
+    steered_conv.control_context(ready=true)
     is [
       @composer.PendingSteerPanel(items=[{ content, .. }]),
       @composer.QueuedInputPanel(..),
@@ -438,7 +435,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
   )
   assert_false(queued_conv.should_detach_pending_submission())
   assert_true(
-    queued_conv.control_context()
+    queued_conv.control_context(ready=true)
     is [
       @composer.QueuedInputPanel(
         items=[_, { content, state: Queueing, .. }],
@@ -490,7 +487,7 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
     }),
   }
   assert_true(
-    snapshot_conv.control_context()
+    snapshot_conv.control_context(ready=true)
     is [@composer.QueuedInputPanel(items=[{ content, .. }], ..)] &&
     content.contains("Explain this point") &&
     content.contains("◈Parallel speedup · 50% sequential") &&

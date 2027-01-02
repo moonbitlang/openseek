@@ -196,9 +196,17 @@ test "deleting a Cloud project confirms once and retires running and archived ch
   assert_true(staged.delete_confirm is Open(CloudProjectDelete(..)))
   assert_true(staged.cloud.project_request is None)
   let (_, cancel) = update(test_dispatch(), CancelDeleteSession, staged)
-  let (_, ignored) = update(test_dispatch(), ConfirmDeleteSession, cancel)
+  let (_, ignored) = update(
+    test_dispatch(),
+    ConfirmDeleteSession(cancel.delete_confirm),
+    cancel,
+  )
   assert_true(ignored.cloud == base.cloud)
-  let (_, pending) = update(test_dispatch(), ConfirmDeleteSession, staged)
+  let (_, pending) = update(
+    test_dispatch(),
+    ConfirmDeleteSession(staged.delete_confirm),
+    staged,
+  )
   let request = pending.cloud.project_request.unwrap()
   let (_, failure) = update(
     test_dispatch(),
@@ -250,7 +258,11 @@ test "deleting the target of an unsent draft invalidates that draft" {
     RequestCloudProjectDelete(cloud_project_row("one")),
     draft,
   )
-  let (_, pending) = update(test_dispatch(), ConfirmDeleteSession, open)
+  let (_, pending) = update(
+    test_dispatch(),
+    ConfirmDeleteSession(open.delete_confirm),
+    open,
+  )
   let request = pending.cloud.project_request.unwrap()
   let (_, deleted) = update(
     test_dispatch(),

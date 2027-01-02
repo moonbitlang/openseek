@@ -93,6 +93,7 @@ export class CloudHarness {
     this.sessionSettings = new Map();
     this.projects = [];
     this.worktreeProjects = new Set();
+    this.worktrees = new Map();
     this.histories = new Map();
     this.historyTurns = new Map();
     this.nativeNotices = new Map();
@@ -450,7 +451,15 @@ export class CloudHarness {
     }
     if (path.startsWith('/v1/projects/') && path.endsWith('/worktrees')) {
       const id = decodeURIComponent(path.split('/')[3]);
-      return json({ worktrees: [], can_create: this.worktreeProjects.has(id) });
+      return json({ worktrees: this.worktrees.get(id) ?? [], can_create: this.worktreeProjects.has(id) });
+    }
+    if (path.endsWith('/worktree') && request.method() === 'POST') {
+      const session = path.split('/')[3];
+      const rows = this.worktrees.get(this.sessionSettings.get(session)?.project_id);
+      const row = rows?.find(item => item.sessions.includes(session));
+      if (!row) return json({}, 404);
+      row.present = true;
+      return json({ name: row.name, worktrees: rows });
     }
     if (path.startsWith('/v1/projects/')) {
       const project = this.projects.find(p => path === '/v1/projects/' + p.id);
@@ -478,8 +487,14 @@ export class CloudHarness {
         if (this.pauseCreate) await this.pauseCreate;
         if (this.createStatus !== 201) return json({}, this.createStatus);
         this.approvals.set(sessionC, request.postDataJSON().approval);
-        const { model = 'deepseek-flash', thinking = 'high', project_id } = request.postDataJSON();
-        this.sessionSettings.set(sessionC, { model, thinking, project_id });
+        const { model = 'deepseek-flash', thinking = 'high', project_id, worktree } = request.postDataJSON();
+        const settings = { model, thinking, project_id };
+        if (worktree) {
+          const rows = this.worktrees.get(project_id) ?? [];
+          settings.worktree_id = `wt-${rows.length + 1}`;
+          this.worktrees.set(project_id, [...rows, { name: settings.worktree_id, base: 'abc', sessions: [sessionC], path: '/repo/.worktrees/' + settings.worktree_id, present: true }]);
+        }
+        this.sessionSettings.set(sessionC, settings);
         this.sessionIds = [sessionC, ...this.sessionIds.filter(id => id !== sessionC)];
         return json({ id: sessionC }, 201);
       }

@@ -375,7 +375,7 @@ test "Cloud interactive follow-ups submit with preserved draft and close when ar
   }
   let (_, deleting_b) = update(
     test_dispatch(),
-    CloudAction(@cloud.Delete("cloud-b")),
+    CloudAction(@cloud.Delete("cloud-b", Confirm(None))),
     with_two_sessions,
   )
   let delete_b_request = deleting_b.cloud.deletions["cloud-b"]

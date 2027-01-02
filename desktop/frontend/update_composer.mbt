@@ -209,6 +209,37 @@ fn update_composer_action(
       } else {
         (@cmd.none, model)
       }
+    @composer.MissingWorktreeRebuildRequested(identity~)
+    | @composer.MissingWorktreeArchiveRequested(identity~) => {
+      guard model.screen is Chat &&
+        model.accepts_composer_action(identity) &&
+        model.dock_owner() == identity.owner &&
+        model.worktree_recovery(identity.owner) is Some({ enabled: true, .. }) else {
+        return (@cmd.none, model)
+      }
+      if action is @composer.MissingWorktreeArchiveRequested(..) {
+        return model.set_archived(dispatch, identity.owner, true)
+      }
+      match identity.owner {
+        Cloud(session~, ..) =>
+          update_cloud(dispatch, @cloud.RepairWorktree(session), model)
+        Host({ channel, session, }) => {
+          guard model.find_conversation(channel, session) is Some(conv) else {
+            return (@cmd.none, model)
+          }
+          (
+            repair_worktree_cmd(
+              locale=model.locale,
+              dispatch,
+              channel,
+              conv.store().path,
+              session,
+            ),
+            model,
+          )
+        }
+      }
+    }
     _ if action.identity().owner is @interop.Cloud(..) =>
       update_cloud_composer_action(dispatch, action, model)
     _ => update_host_composer_action(dispatch, action, model)
@@ -643,25 +674,6 @@ fn update_host_composer_action(
         (@cmd.none, model)
       }
     }
-    @composer.MissingWorktreeRebuildRequested(..) if is_active => {
-      guard model.conversation_placement(conv)
-        is Some(@interop.MissingWorktree(..)) &&
-        conv.checkout is { store: workspace, location: Known(Worktree(_, _)), } else {
-        return (@cmd.none, model)
-      }
-      (
-        repair_worktree_cmd(
-          locale=model.locale,
-          dispatch,
-          conv.device,
-          workspace.path,
-          conv.session_id,
-        ),
-        model,
-      )
-    }
-    @composer.MissingWorktreeArchiveRequested(..) if is_active =>
-      update_msg(dispatch, ArchiveSession(conv.device, conv.session_id), model)
     @composer.ApiSetupRequested(..) if is_active =>
       if conv.prompt_ready() {
         (@cmd.none, { ..model, api_setup: Open, })

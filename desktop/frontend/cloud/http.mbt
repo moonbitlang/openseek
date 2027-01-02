@@ -72,19 +72,70 @@ async fn list_sessions(
 }
 
 ///|
-async fn delete_session(token : String, session : String) -> Unit {
-  delete_resource(token, "/v1/sessions/\{@uri.encode_component(session)}")
+priv suberror CheckoutConflict {
+  ArchiveConflict(@protocol.ArchiveNeedsForceReply)
+  DeleteConflict(@protocol.CheckoutRemoval)
 }
 
 ///|
-async fn delete_resource(token : String, path : String) -> Unit {
-  let (response, _) = @http.request(
+async fn check_delete(
+  token : String,
+  session : String,
+) -> @protocol.CheckoutRemoval? {
+  let json = request(
+    cloud_origin,
+    "/v1/sessions/\{@uri.encode_component(session)}/delete-check",
+    Get,
+    token~,
+  )
+  let reply : @protocol.SessionDeleteCheckReply = @json.from_json(json) catch {
+    _ => raise @cloud_client.RequestError(Malformed)
+  }
+  reply.checkout
+}
+
+///|
+async fn delete_session(
+  token : String,
+  id : String,
+  checkout : @protocol.CheckoutRemoval?,
+) -> Unit {
+  let query = match checkout {
+    Some(checkout) => {
+      let force = @interop.discard_changes(checkout)
+      "?worktree=\{@uri.encode_component(checkout.worktree)}&force=\{force}"
+    }
+    None => ""
+  }
+  delete_resource(
+    token,
+    "/v1/sessions/\{@uri.encode_component(id)}" + query,
+    session=true,
+  )
+}
+
+///|
+async fn delete_resource(
+  token : String,
+  path : String,
+  session~ : Bool = false,
+) -> Unit {
+  let (response, data) = @http.request(
     cloud_origin + path,
     Delete,
     { "Authorization": "Bearer " + token },
     "",
   ) catch {
     _ => raise @cloud_client.RequestError(Unreachable)
+  }
+  if session && response.code == 409 {
+    // A busy session returns plain text. Only a structured removal can
+    // authorize another confirmation.
+    let body = data.json() catch { _ => raise @cloud_client.RequestError(Busy) }
+    let checkout : @protocol.CheckoutRemoval = @json.from_json(body) catch {
+      _ => raise @cloud_client.RequestError(Http(409))
+    }
+    raise DeleteConflict(checkout)
   }
   // Deletion is idempotent, and a successful 204 has no JSON body.
   if response.code != 404 {
@@ -154,9 +205,11 @@ async fn edit_session(
   token : String,
   session : String,
   edit : SessionEdit,
+  force~ : Bool = false,
 ) -> Unit {
-  let (response, _) = @http.request(
-    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}",
+  let suffix = if force { "?force=true" } else { "" }
+  let (response, data) = @http.request(
+    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}" + suffix,
     Patch,
     { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
     ToJson::to_json(edit).stringify(),
@@ -165,6 +218,14 @@ async fn edit_session(
   }
   // Metadata updates return an empty 204, not a JSON document.
   if response.code == 409 {
+    if edit is Archive(true) {
+      let refusal : @protocol.ArchiveNeedsForceReply = @json.from_json(
+        data.json(),
+      ) catch {
+        _ => raise @cloud_client.RequestError(Http(409))
+      }
+      raise ArchiveConflict(refusal)
+    }
     raise @cloud_client.RequestError(Http(409))
   }
   check_status(response.code)
@@ -210,7 +271,7 @@ async fn send_command(
       { "error": String(error), .. } => error.trim()
       _ => body.trim()
     }
-    return Rejected(
+    return ControlResult::refused(
       if reason.is_empty() {
         "HTTP 409"
       } else {

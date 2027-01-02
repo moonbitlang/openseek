@@ -179,7 +179,7 @@ test "Cloud observer failure retains the confirmed queue as read-only" {
   assert_true(conversation.notice is None)
   assert_true(conversation.control == Some(control))
   assert_true(
-    conversation.control_context()
+    conversation.control_context(ready=true)
     is [@composer.QueuedInputPanel(enabled=false, ..)],
   )
   let recovered = metadata_update(

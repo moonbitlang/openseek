@@ -1,4 +1,9 @@
 ///|
+fn delivery_rejected(failure : Failure) -> Bool {
+  failure is (Unauthorized | WorktreeUnavailable | Http(400 | 404))
+}
+
+///|
 /// Cloud owns identity, observation readiness and HTTP transport. Command
 /// interaction and delivery settlement use the same state as Local.
 fn State::update_command(
@@ -27,7 +32,7 @@ fn State::update_command(
         (@engine_session.Rejected, Some(OperationRejected(reason)))
       Err(failure) =>
         (
-          if failure is (Unauthorized | Http(400 | 404)) {
+          if delivery_rejected(failure) {
             @engine_session.Rejected
           } else {
             @engine_session.Unknown
@@ -44,6 +49,9 @@ fn State::update_command(
         conversation.notice
       },
     })
+    if result is Err(WorktreeUnavailable) {
+      return Some(next.load_checkout(session, token, emit, reason=Refused))
+    }
     return Some(
       (
         if result is Err(Unauthorized) {

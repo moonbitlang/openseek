@@ -2,26 +2,30 @@
 // The host assigns the name and keeps the binding even if the checkout disappears.
 
 ///|
-/// One registry row of `worktree.list` / `worktree.changed`, reduced to
-/// the binding, checkout path and availability used by the frontend.
-#derive(Eq)
-priv struct WorktreeRow {
-  name : String
-  sessions : Array[String]
-  // The host's concrete checkout root, already bound to its device channel.
-  path : @common.Uri?
-  present : Bool
-}
+using @interop {type WorktreeRow, type WorkspaceWorktrees}
 
 ///|
-/// One workspace's worktree rows mirror. `generation` is the request token the
-/// rows were applied under — the staleness fence is per workspace, so a
-/// broadcast for one workspace can never discard another's still-current list
-/// reply.
-#derive(Eq)
-priv struct WorkspaceWorktrees {
-  rows : Array[WorktreeRow]
-  generation : Int32
+fn Model::worktree_recovery(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> @composer.MissingWorktreeNotice? {
+  let enabled = match owner {
+    Cloud(account~, session~) => {
+      guard self.cloud.user_id == Some(account) &&
+        self.cloud.checkout_missing(session) else {
+        return None
+      }
+      self.cloud.can_edit(session, Archive(true))
+    }
+    Host({ channel, session, }) => {
+      guard self.find_conversation(channel, session) is Some(conv) &&
+        self.conversation_placement(conv) is Some(@interop.MissingWorktree(..)) else {
+        return None
+      }
+      true
+    }
+  }
+  Some({ conversation_noun: "chat", enabled, })
 }
 
 ///|
@@ -31,8 +35,7 @@ priv struct WorkspaceWorktrees {
 /// and carries a bounded path preview without exposing arbitrary host errors.
 #derive(Eq)
 priv struct ArchiveConfirm {
-  channel : @interop.ChannelId
-  session : String
+  owner : @interop.ConversationIdentity
   refusal : @protocol.ArchiveNeedsForceReply
 }
 
@@ -343,23 +346,11 @@ fn repair_worktree_cmd(
 }
 
 ///|
-/// Reduce the typed registry rows shared by list replies and the host's
-/// post-commit broadcast to what the sidebar reads, dropping blank names
-/// and blank session ids a hand-edited registry file could carry.
 fn worktree_rows(
   channel : @interop.ChannelId,
   infos : Array[@protocol.WorktreeInfo],
 ) -> Array[WorktreeRow] {
-  [
-    for info in infos if !info.name.is_empty() => {
-      {
-        name: info.name,
-        sessions: info.sessions.filter(id => !id.is_empty()),
-        path: @resource.of_path(channel, info.path),
-        present: info.present,
-      }
-    }
-  ]
+  @interop.worktree_rows(infos, resolve=path => @resource.of_path(channel, path))
 }
 
 ///|
@@ -373,24 +364,6 @@ fn worktree_changed_msg(
     return None
   }
   Some(WorktreesChanged(worktree_rows(channel, payload.worktrees), workspace~))
-}
-
-///|
-/// The registry row for a durable session's worktree, if one binds it.
-fn DeviceState::worktree_row(
-  self : DeviceState,
-  project : @common.Uri,
-  session : String,
-) -> WorktreeRow? {
-  guard self.workspace(project) is Some({ worktrees: Some(group), .. }) else {
-    return None
-  }
-  for row in group.rows {
-    if row.sessions.contains(session) {
-      return Some(row)
-    }
-  }
-  None
 }
 
 ///|
@@ -436,8 +409,8 @@ fn DeviceState::conversation_checkout(
   if initial.location.is_independent() {
     return initial
   }
-  if self.workspace(project) is Some({ worktrees: Some(_), .. }) {
-    return match self.worktree_row(project, session) {
+  if self.workspace(project) is Some({ worktrees: Some(registry), .. }) {
+    return match registry.row(session) {
       Some(row) => worktree_checkout(project, row.name)
       None => initial
     }
@@ -481,17 +454,9 @@ fn Model::conversation_placement(
     }
     Known(Worktree(_, _)) => {
       let project = conv.store()
-      // The durable name is not a directory. Wait for the registry row before
-      // exposing a live placement so no file or terminal request can combine
-      // that name with the project's main checkout.
-      guard self.device_state(conv.device) is Some(dev) else { return None }
-      guard dev.workspace(project) is Some({ worktrees: Some(_), .. }) else {
-        return None
-      }
-      guard dev.worktree_row(project, conv.session_id) is Some(row) else {
-        // The registry is authoritative once loaded. A missing binding means
-        // the host unbound this session and the update path will transition
-        // the conversation to Project in the same message.
+      guard self.device_state(conv.device) is Some(dev) &&
+        dev.workspace(project) is Some({ worktrees: Some(registry), .. }) &&
+        registry.binding(conv.session_id, conv.checkout.location) is Some(row) else {
         return None
       }
       if row.present {
@@ -1171,12 +1136,12 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   // until the host moves the conversation out of the live list.
   let (_, archiving) = update(
     dispatch,
-    ArchiveSession(@interop.ChannelId::Local, "desktop-test"),
+    SetArchived(Host({ channel: Local, session: "desktop-test", }), true),
     gone,
   )
   let (_, archiving_again) = update(
     dispatch,
-    ArchiveSession(@interop.ChannelId::Local, "desktop-test"),
+    SetArchived(Host({ channel: Local, session: "desktop-test", }), true),
     gone,
   )
   assert_true(
@@ -1973,7 +1938,7 @@ test "a dirty archive stages the discard dialog and confirm retries forced" {
   guard staged.archive_confirm is Some(confirm) else {
     fail("refusal staged no dialog")
   }
-  inspect(confirm.session, content="desktop-test")
+  inspect(confirm.owner.session(), content="desktop-test")
   assert_eq(confirm.refusal.worktree, "wt-1")
   assert_eq(confirm.refusal.dirty_paths[0], "desktop/lepus")
   let warning = @composer.WorktreeArchiveDialog::{
@@ -1996,11 +1961,12 @@ test "a dirty archive stages the discard dialog and confirm retries forced" {
     cancelled,
   )
   let before = restaged.dev().archived_request_generation
-  let (_, confirmed) = update(dispatch, ConfirmArchiveDiscard, restaged)
+  let discard = ConfirmArchiveDiscard(restaged.archive_confirm.unwrap())
+  let (_, confirmed) = update(dispatch, discard, restaged)
   assert_true(confirmed.archive_confirm is None)
   assert_eq(confirmed.dev().archived_request_generation, before + 1)
   // Confirming with nothing staged is inert.
-  let (_, inert) = update(dispatch, ConfirmArchiveDiscard, confirmed)
+  let (_, inert) = update(dispatch, discard, confirmed)
   assert_true(inert.archive_confirm is None)
 }
 

@@ -167,6 +167,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_artifacts : CloudFiles?
   cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
@@ -186,6 +187,8 @@ pub(all) struct Ctx {
   github : @github.State
 }
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
+pub fn Ctx::cloud_artifact_root(Self) -> @common.Uri?
+pub fn Ctx::has_independent_preview(Self) -> Bool
 pub fn Ctx::previewing_attachment(Self) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
@@ -843,6 +846,7 @@ pub struct SemanticReviewLiveDocument {
 pub(all) struct State {
   owner : @interop.ConversationIdentity?
   cloud_epoch : Int32?
+  cloud_artifact_epoch : Int32?
   cloud_documents : Map[@interop.ConversationIdentity, Map[@common.Uri, Doc]]
   placement : ReconciledPlacement
   tree_open : Bool

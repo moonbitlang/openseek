@@ -177,7 +177,7 @@ test "reconcile_terminal_lifecycle emits discrete disconnect_host, disconnect_cl
     commands ==
     [
       @terminal.Command::retire_session(
-        channel=wt_conv.device,
+        channel=Host(wt_conv.device),
         session=wt_conv.session_id,
       ),
       @terminal.Command::sync(),

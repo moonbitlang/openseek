@@ -95,45 +95,16 @@ priv enum ImageReadResult {
 
 ///|
 fn Input::image_owner(self : Input) -> ImageOwner {
-  let origin = match (self.focused, self.cloud_account, self.cloud_access) {
-    (Some(channel), _, _) =>
-      HostOrigin(
-        channel~,
-        workspace=self.current_project,
-        standalone_store=self.standalone_store,
-        checkout=self.root,
-      )
-    (None, Some(account), Some(access)) =>
-      CloudOrigin(account~, epoch=access.epoch)
-    _ => NoOrigin
+  {
+    origin: self.file_origin(),
+    session: self.active_session,
+    archived: self.archived,
   }
-  { origin, session: self.active_session, archived: self.archived, }
 }
 
 ///|
 fn ImageOwner::key(self : ImageOwner) -> String {
-  match self.origin {
-    HostOrigin(channel~, workspace~, standalone_store~, checkout~) =>
-      Json([
-        "host",
-        channel.uri_authority(),
-        workspace.map(uri => uri.to_string()).unwrap_or(""),
-        standalone_store.map(uri => uri.to_string()).unwrap_or(""),
-        checkout.map(uri => uri.to_string()).unwrap_or(""),
-        self.session,
-        self.archived.to_string(),
-      ]).stringify()
-    CloudOrigin(account~, epoch~) =>
-      Json([
-        "cloud",
-        account,
-        epoch.to_string(),
-        self.session,
-        self.archived.to_string(),
-      ]).stringify()
-    NoOrigin =>
-      Json(["none", self.session, self.archived.to_string()]).stringify()
-  }
+  self.origin.key(self.session, self.archived)
 }
 
 ///|
@@ -529,7 +500,7 @@ test "Cloud image read targets route artifacts and workspace paths while rejecti
     Some(CloudImageRead(session="sess-1", path~, scope~))
   }
   let owner : ImageOwner = {
-    origin: CloudOrigin(account="acct-1", epoch=2),
+    origin: CloudOrigin(account="acct-1", epoch=2, workspace=Some(0)),
     session: "sess-1",
     archived: false,
   }
@@ -603,14 +574,14 @@ test "image reply decoding and Cloud failure classification separate transient e
 ///|
 test "image owner keys isolate sessions, accounts, and standalone stores" {
   let cloud_a : ImageOwner = {
-    origin: CloudOrigin(account="acct-1", epoch=1),
+    origin: CloudOrigin(account="acct-1", epoch=1, workspace=Some(0)),
     session: "sess-a",
     archived: false,
   }
   let cloud_b : ImageOwner = { ..cloud_a, session: "sess-b", }
   assert_true(cloud_a.key() != cloud_b.key())
   let cloud_next_epoch : ImageOwner = {
-    origin: CloudOrigin(account="acct-1", epoch=2),
+    origin: CloudOrigin(account="acct-1", epoch=2, workspace=Some(0)),
     session: "sess-a",
     archived: false,
   }
@@ -724,17 +695,8 @@ fn ImageOwner::read_target(
     }
     CloudOrigin(..) => {
       guard valid_cloud_session_id(self.session) &&
-        @workspace_file_ref.parse(
-          @workspace_file_ref.FenceLanguage,
-          path,
-          closed=true,
-        )
-        is Some(file) else {
+        self.origin.cloud_target(path) is Some((relative, scope)) else {
         return None
-      }
-      let (relative, scope) = match file.artifact_path() {
-        Some(relative) => (relative, @protocol.CloudFileScope::Artifact)
-        None => (file.normalized_path(), @protocol.CloudFileScope::Workspace)
       }
       Some(CloudImageRead(session=self.session, path=relative, scope~))
     }

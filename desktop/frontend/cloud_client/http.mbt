@@ -45,6 +45,10 @@ pub async fn request(
   ) catch {
     _ => raise RequestError(Unreachable)
   }
+  // Workspace file operations can fail before the command is even sent.
+  if response.code == 409 && data.text().trim() == "worktree unavailable" {
+    raise RequestError(WorktreeUnavailable)
+  }
   check_status(response.code)
   data.json() catch {
     _ => raise RequestError(Malformed)

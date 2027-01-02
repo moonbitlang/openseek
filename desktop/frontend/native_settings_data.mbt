@@ -124,7 +124,7 @@ fn NativeData::form(
               form.control(
                 "restore:" + key,
                 text(Restore),
-                conversation_restore_message(row.id),
+                conversation_archive_message(row.id, false),
                 enabled~,
               ),
             )
@@ -173,7 +173,7 @@ fn NativeData::form(
         "confirm": form.control(
           "confirm",
           shell_text(locale, DeletePermanently),
-          ConfirmDeleteSession,
+          ConfirmDeleteSession(self.delete),
           enabled~,
           danger=true,
         ),

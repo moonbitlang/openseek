@@ -1331,12 +1331,22 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     active.placement is Some(p) &&
     p.is_ready() &&
     !model.right_panel_open
+  let owner = model.dock_owner()
+  let artifacts : @fileeditor.CloudFiles? = if owner
+    is @interop.Cloud(account~, session~) &&
+    model.cloud_identity() == Some(owner) {
+    model
+    .cloud_session_access(account, session)
+    .map(access => { epoch: access.epoch, token: access.token, })
+  } else {
+    None
+  }
   {
     // Keep the real identity even while placement is unresolved or missing.
     // Both panel packages use the typed checkout state to park host work; the
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
-    owner: model.dock_owner(),
+    owner,
     cloud_scheduled: model.scheduled_cloud_run(),
     cloud_overview_open: device_overview ||
     (
@@ -1345,18 +1355,10 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
       model.cloud_identity() is Some(_)
     ),
     feedback_enabled: model.editor_feedback_enabled(),
-    cloud_files: if model.cloud_selected() &&
-      model.cloud_identity() is Some(@interop.Cloud(account~, ..)) &&
-      model.cloud.user_id == Some(account) {
-      model.account
-      .filter(credentials => credentials.user.user_id == account)
-      .map(credentials => @fileeditor.CloudFiles::{
-        epoch: model.cloud.epoch,
-        token: credentials.token,
-      })
-    } else {
-      None
-    },
+    cloud_artifacts: artifacts,
+    cloud_files: artifacts.filter(_ => {
+      model.cloud.checkout_ready(owner.session())
+    }),
     locale: model.locale,
     model: engine_model.to_string(),
     thinking: model.thinking_for(model.focused, engine_model, reasoning),
@@ -1400,17 +1402,10 @@ fn terminal_target(
     Some(owner) => Some(owner)
     None => model.cloud_identity()
   }
-  if model.cloud_selected() && cloud is Some(@interop.Cloud(account~, session~)) {
-    return @terminal.Target::cloud(
-      account~,
-      session~,
-      epoch=model.cloud.epoch,
-      ready=model.cloud_draft_identity() is None &&
-        model.account.map(credentials => credentials.user.user_id) ==
-        Some(account) &&
-        model.cloud.can_compose(session) &&
-        !model.cloud.retired.contains(session),
-    )
+  if model.cloud_selected() &&
+    cloud is Some(owner) &&
+    model.terminal_target_for(owner) is Some(target) {
+    return target
   }
   if model.cloud_selected() {
     return @terminal.Target(
@@ -1703,27 +1698,23 @@ fn update_msg(
         { ..model, downloads, },
       )
     }
-    DeleteCloudSession(account~, session~) => {
-      guard model.cloud.user_id == Some(account) &&
-        model.cloud.can_delete(session) &&
-        model.cloud.sessions.iter().find_first(item => item.id == session)
-        is Some(item) else {
+    DeleteCloudSession(account~, session~, confirmed~) => {
+      guard model.cloud_session(account, session) is Some(item) &&
+        model.cloud.can_delete(session) else {
         return (@cmd.none, model)
       }
-      (
-        @cmd.none,
-        {
-          ..model,
-          delete_confirm: Open(
-            CloudDelete(
-              account~,
-              session~,
-              title=item.title.unwrap_or(shell_text(model.locale, NewChatLabel)),
-            ),
-          ),
-          delete_pending: None,
-        },
-      )
+      let record = CloudChat(account, session)
+      // Native history already confirmed the conversation, never a directory.
+      // A freshly created worktree can still be awaiting its catalog entry.
+      let deletion : @interop.SessionDeletion = match item.location {
+        Known(Worktree(_, _)) | Unresolved(_) if !item.archived => Preview
+        _ if confirmed => Confirm(None)
+        _ => return (@cmd.none, model.open_delete(record, None))
+      }
+      update_cloud(dispatch, @cloud.Delete(session, deletion), {
+        ..model,
+        delete_pending: Some(record),
+      })
     }
     CloudAction(message) => update_cloud(dispatch, message, model)
     OpenCloudConversation(account~, session~) => {
@@ -2729,12 +2720,7 @@ fn update_msg(
       }
       (
         @cmd.none,
-        {
-          ..model,
-          delete_confirm: Open(
-            CloudProjectDelete(account=id.channel(), project~),
-          ),
-        },
+        model.present_delete(CloudProjectDelete(account=id.channel(), project~)),
       )
     }
     NewCloudProjectChat(account, id) => {
@@ -3129,122 +3115,16 @@ fn update_msg(
       )
       (@cmd.batch([focus_cmd, start_cmd]), model)
     }
-    ConfirmArchiveDiscard =>
-      match model.archive_confirm {
-        Some(confirm) => {
-          // The dialog's confirm IS the force: retry the archive discarding
-          // the worktree's uncommitted changes. Same generation dance as
-          // the plain archive click.
-          guard model.device_state(confirm.channel) is Some(dev) else {
-            return (@cmd.none, { ..model, archive_confirm: None, })
-          }
-          let sessions_request_generation = dev.sessions_request_generation + 1
-          let archived_request_generation = dev.archived_request_generation + 1
-          (
-            archive_session(
-              dispatch,
-              confirm.channel,
-              confirm.session,
-              dev.connection_generation,
-              sessions_request_generation,
-              archived_request_generation,
-              force=true,
-            ),
-            {
-              ..model.replace_device({
-                ..dev,
-                sessions_request_generation,
-                archived_request_generation,
-              }),
-              archive_confirm: None,
-            },
-          )
-        }
-        None => (@cmd.none, model)
+    ConfirmArchiveDiscard(confirm) => {
+      guard model.archive_confirm == Some(confirm) else {
+        return (@cmd.none, model)
       }
+      let closed = { ..model, archive_confirm: None, }
+      guard confirm.still_bound(model) else { return (@cmd.none, closed) }
+      closed.set_archived(dispatch, confirm.owner, true, force=true)
+    }
     CancelArchiveDiscard => (@cmd.none, { ..model, archive_confirm: None, })
-    ConfirmDeleteSession =>
-      match model.delete_confirm {
-        Open(CloudProjectDelete(account~, project~)) => {
-          let closed = {
-            ..model,
-            delete_confirm: model.delete_confirm.close(),
-          }
-          guard model.cloud_account() == Some(account) &&
-            model.cloud.project_name(project.id) == Some(project.name) else {
-            return (@cmd.none, closed)
-          }
-          update_cloud(
-            dispatch,
-            @cloud.ChangeProject(account, DeleteProject(project.id)),
-            closed,
-          )
-        }
-        Open(CloudDelete(account~, session~, ..)) => {
-          guard model.cloud.user_id == Some(account) else {
-            return (
-              @cmd.none,
-              { ..model, delete_confirm: model.delete_confirm.close(), },
-            )
-          }
-          update_cloud(dispatch, @cloud.Delete(session), {
-            ..model,
-            delete_confirm: model.delete_confirm.close(),
-          })
-        }
-        Open(HostDelete(confirm)) => {
-          guard model.device_state(confirm.channel) is Some(dev) else {
-            return (
-              @cmd.none,
-              { ..model, delete_confirm: model.delete_confirm.close(), },
-            )
-          }
-          let sessions = match confirm.target {
-            LiveChat(checkout~) =>
-              return (
-                // Confirming agrees to exactly what the dialog showed.
-                delete_session(dispatch, confirm.channel, confirm.key, checkout),
-                {
-                  ..model,
-                  delete_confirm: model.delete_confirm.close(),
-                  // The delete can still come back to be confirmed again.
-                  delete_pending: Some((confirm.channel, confirm.key)),
-                  deletes_in_flight: model.confirm_delete(
-                    confirm.channel,
-                    confirm.key,
-                    LiveRecord,
-                    dev.sessions,
-                  ),
-                },
-              )
-            ArchivedChat(sessions~) => sessions
-          }
-          let archived_request_generation = dev.archived_request_generation + 1
-          (
-            delete_archived_session(
-              dispatch,
-              confirm.channel,
-              confirm.key,
-              sessions,
-              dev.connection_generation,
-              archived_request_generation,
-            ),
-            {
-              ..model.replace_device({ ..dev, archived_request_generation, }),
-              delete_confirm: model.delete_confirm.close(),
-              // The host can announce the deletion before this reply, which
-              // the announcement then makes stale.
-              deletes_in_flight: model.confirm_delete(
-                confirm.channel,
-                confirm.key,
-                ArchivedRecord,
-                dev.archived,
-              ),
-            },
-          )
-        }
-        Empty | Closed(_) => (@cmd.none, model)
-      }
+    ConfirmDeleteSession(shown) => model.confirm_delete_prompt(dispatch, shown)
     // Closing the dialog leaves `delete_pending` alone. No question is out
     // while a dialog is open, and the confirm button's click also reaches the
     // backdrop: that second message must not drop the delete's own answer.
@@ -3557,51 +3437,8 @@ fn update_msg(
         }),
       )
     }
-    ArchiveSession(channel, session_id) => {
-      // Archiving acts on the row's own device and never moves focus.
-      guard model.device_state(channel) is Some(dev) else {
-        return (@cmd.none, model)
-      }
-      let sessions_request_generation = dev.sessions_request_generation + 1
-      let archived_request_generation = dev.archived_request_generation + 1
-      (
-        archive_session(
-          dispatch,
-          channel,
-          session_id,
-          dev.connection_generation,
-          sessions_request_generation,
-          archived_request_generation,
-        ),
-        model.replace_device({
-          ..dev,
-          sessions_request_generation,
-          archived_request_generation,
-        }),
-      )
-    }
-    UnarchiveSession(channel, session_id) => {
-      guard model.device_state(channel) is Some(dev) else {
-        return (@cmd.none, model)
-      }
-      let sessions_request_generation = dev.sessions_request_generation + 1
-      let archived_request_generation = dev.archived_request_generation + 1
-      (
-        unarchive_session(
-          dispatch,
-          channel,
-          session_id,
-          dev.connection_generation,
-          sessions_request_generation,
-          archived_request_generation,
-        ),
-        model.replace_device({
-          ..dev,
-          sessions_request_generation,
-          archived_request_generation,
-        }),
-      )
-    }
+    SetArchived(owner, archived) =>
+      model.set_archived(dispatch, owner, archived)
     DeleteSession(channel, key, record) => {
       // Only a currently listed row may open the destructive dialog; stale
       // clicks cannot authorize deletion of an identity no longer shown.
@@ -3616,13 +3453,9 @@ fn update_msg(
         // A live chat may take a worktree checkout with it. Only the host
         // knows; the dialog opens on its answer.
         return (
-          check_delete_session(dispatch, channel, key),
-          { ..model, delete_pending: Some((channel, key)), },
+          delete_session(dispatch, channel, key, Preview),
+          { ..model, delete_pending: Some(HostChat(channel, key)), },
         )
-      }
-      guard dev.archived.iter().find_first(item => key.matches(item))
-        is Some(item) else {
-        return (@cmd.none, model)
       }
       let sessions : Array[String] = [key.session]
       for row in @transcript.session_tree(dev.archived) {
@@ -3632,22 +3465,7 @@ fn update_msg(
           }
         }
       }
-      (
-        @cmd.none,
-        {
-          ..model,
-          delete_confirm: Open(
-            HostDelete({
-              channel,
-              key,
-              project: dev.has_workspace(key.workspace),
-              title: session_item_label(item),
-              target: ArchivedChat(sessions~),
-            }),
-          ),
-          delete_pending: None,
-        },
-      )
+      (@cmd.none, model.open_delete(ArchivedChat(channel, key, sessions), None))
     }
     ConversationRenameRequested(id~, label~, scope~) =>
       // One edit at a time: a save still in flight keeps its field, so its
@@ -6086,41 +5904,6 @@ fn update_device_msg(
         }
       }
     }
-    WorktreesLoaded(
-      rows,
-      workspace~,
-      connection_generation~,
-      request_generation~,
-    ) => {
-      // The staleness fence is per workspace — plus registry membership,
-      // matching `WorkspaceSettingsLoaded`, because pruning a detached
-      // workspace discards its generation and a straggler reply must not
-      // resurrect it (pre-catalog events wait for `adopt_projects`'s fan-out).
-      guard dev.has_workspace(workspace) &&
-        connection_generation == dev.connection_generation &&
-        request_generation > dev.worktree_generation(workspace) else {
-        return (@cmd.none, model)
-      }
-      let next_dev = dev.with_worktrees(
-        workspace,
-        rows,
-        generation=request_generation,
-      )
-      let next = model.replace_device(next_dev)
-      // A fresh list can be the first proof that a binding disappeared while
-      // this client was disconnected. Spend one Git request number just like
-      // the live broadcast path: every conversation unbound by this snapshot
-      // must reject branch and pull-request answers still in flight for the
-      // checkout that no longer owns it.
-      let (fence, next) = next.mint_git_request()
-      let conversations = next.rebind_project_conversations(
-        channel,
-        workspace,
-        next_dev,
-        fence~,
-      )
-      (@cmd.none, { ..next, conversations, })
-    }
     WorktreesFailed(
       workspace~,
       connection_generation~,
@@ -6140,28 +5923,24 @@ fn update_device_msg(
         ListWorktrees(workspace.path.to_string(), message.to_string()),
       )
     }
-    WorktreesChanged(rows, workspace~) => {
+    WorktreesLoaded(rows, workspace~, ..)
+    | WorktreesChanged(rows, workspace~) => {
       guard dev.has_workspace(workspace) else { return (@cmd.none, model) }
-      // The post-commit broadcast is newer than every list request issued so
-      // far; advance the mint and stamp this workspace's rows with the new
-      // token so an older reply for it can never roll the broadcast back.
-      let worktrees_request_generation = dev.worktrees_request_generation + 1
-      let next_dev = {
-        ..dev.with_worktrees(
-          workspace,
-          rows,
-          generation=worktrees_request_generation,
-        ),
-        worktrees_request_generation,
+      let (dev, generation) = if msg
+        is WorktreesLoaded(_, connection_generation~, request_generation~, ..) {
+        guard connection_generation == dev.connection_generation &&
+          request_generation > dev.worktree_generation(workspace) else {
+          return (@cmd.none, model)
+        }
+        (dev, request_generation)
+      } else {
+        // A broadcast supersedes every list issued before it.
+        let generation = dev.worktrees_request_generation + 1
+        ({ ..dev, worktrees_request_generation: generation, }, generation)
       }
-      let next = model.replace_device(next_dev)
-      // Every conversation this broadcast unbinds is unbound at the same
-      // instant, so one spent request number fences all of their probes.
-      let (fence, next) = next.mint_git_request()
-      // Only an actual registry-row removal unbinds its conversations. Archive
-      // keeps the row with `present: false`, so it passes through unchanged and
-      // later Unarchive still surfaces Repair. Stand down any staged confirm
-      // only when the placement itself disappeared.
+      let next_dev = dev.with_worktrees(workspace, rows, generation~)
+      // Fence Git probes for all sessions unbound by this snapshot together.
+      let (fence, next) = model.replace_device(next_dev).mint_git_request()
       let conversations = next.rebind_project_conversations(
         channel,
         workspace,
@@ -6172,10 +5951,11 @@ fn update_device_msg(
       // client explicitly removed the worktree) must close too:
       // confirming it later would fire a stale forced archive.
       let archive_confirm = match next.archive_confirm {
-        Some(confirm) if confirm.channel == channel &&
-          next.find_conversation(channel, confirm.session) is Some(conv) &&
+        Some({ owner: Host(key), .. }) if msg is WorktreesChanged(_, ..) &&
+          key.channel == channel &&
+          next.find_conversation(channel, key.session) is Some(conv) &&
           conv.store() == workspace &&
-          !rows.any(row => row.sessions.contains(confirm.session)) => None
+          !rows.any(row => row.sessions.contains(key.session)) => None
         other => other
       }
       let next = { ..next, conversations, archive_confirm, }
@@ -6204,7 +5984,10 @@ fn update_device_msg(
       // retries with force.
       (
         @cmd.none,
-        { ..model, archive_confirm: Some({ channel, session, refusal, }), },
+        {
+          ..model,
+          archive_confirm: Some({ owner: Host({ channel, session, }), refusal, }),
+        },
       )
     DeleteStopped(key~, checkout~) =>
       update_device_msg(
@@ -6213,32 +5996,8 @@ fn update_device_msg(
         DeleteChecked(key~, checkout=Some(checkout)),
         model.settle_delete(channel, key),
       )
-    DeleteChecked(key~, checkout~) => {
-      // Only the question still outstanding opens a dialog, and only for a
-      // chat still listed, titled from the record as it is listed now.
-      guard model.delete_pending is Some((asked_channel, asked)) &&
-        asked_channel == channel &&
-        asked == key &&
-        dev.sessions.iter().find_first(item => key.matches(item)) is Some(item) else {
-        return (@cmd.none, model)
-      }
-      (
-        @cmd.none,
-        {
-          ..model,
-          delete_confirm: Open(
-            HostDelete({
-              channel,
-              key,
-              project: dev.has_workspace(key.workspace),
-              title: session_item_label(item),
-              target: LiveChat(checkout~),
-            }),
-          ),
-          delete_pending: None,
-        },
-      )
-    }
+    DeleteChecked(key~, checkout~) =>
+      (@cmd.none, model.delete_checked(HostChat(channel, key), checkout))
     // Navigation owns the load error; retain the last successful inventory.
     ArchivedFailed(..) => (@cmd.none, model)
     ArchivedLoaded(
@@ -6505,8 +6264,16 @@ fn update_device_msg(
           conv.store() != key.workspace
         })
         let confirm = match changed.delete_confirm {
-          Open(HostDelete(confirm)) if confirm.channel == channel &&
-            confirm.key == key => changed.delete_confirm.close()
+          Open(
+            ChatDelete(
+              {
+                record: HostChat(device, item)
+                | ArchivedChat(device, item, _),
+                ..
+              },
+            ),
+          ) if device == channel && item == key =>
+            changed.delete_confirm.close()
           other => other
         }
         let next = changed
@@ -17002,11 +16769,12 @@ test "archived deletion confirmation owns one visible conversation family" {
     ),
     model,
   )
-  guard staged.delete_confirm is Open(HostDelete(confirm)) else {
+  guard staged.delete_confirm is Open(ChatDelete(confirm)) else {
     fail("delete confirmation was not staged")
   }
   assert_true(
-    confirm.key ==
+    confirm.record is ArchivedChat(_, key, _) &&
+    key ==
     {
       session: "desktop-parent",
       workspace: @interop.ChannelId::Local.test_project(),
@@ -17015,7 +16783,7 @@ test "archived deletion confirmation owns one visible conversation family" {
   // The record's blank title falls back to its id: the dialog names what the
   // archived list showed, not whatever label the click happened to carry.
   assert_eq(confirm.title, "desktop-parent")
-  guard confirm.target is ArchivedChat(sessions~) else {
+  guard confirm.record is ArchivedChat(_, _, sessions) else {
     fail("an archived row staged a live delete")
   }
   assert_true(sessions.contains("desktop-parent"))
@@ -17024,10 +16792,18 @@ test "archived deletion confirmation owns one visible conversation family" {
   assert_true(cancelled.delete_confirm is Closed(_))
   let (_, cancelled_twice) = update(dispatch, CancelDeleteSession, cancelled)
   assert_true(cancelled_twice.delete_confirm is Closed(_))
-  let (_, confirmed) = update(dispatch, ConfirmDeleteSession, staged)
+  let (_, confirmed) = update(
+    dispatch,
+    ConfirmDeleteSession(staged.delete_confirm),
+    staged,
+  )
   assert_true(confirmed.delete_confirm is Closed(_))
   assert_eq(confirmed.dev().archived_request_generation, 1)
-  let (_, confirmed_twice) = update(dispatch, ConfirmDeleteSession, confirmed)
+  let (_, confirmed_twice) = update(
+    dispatch,
+    ConfirmDeleteSession(confirmed.delete_confirm),
+    confirmed,
+  )
   assert_eq(confirmed_twice.dev().archived_request_generation, 1)
 }
 
@@ -17080,15 +16856,21 @@ test "deleting a live chat asks the host first and confirms what it reported" {
     DeleteChecked(key~, checkout=Some(clean)),
     asked,
   )
-  guard staged.delete_confirm is Open(HostDelete(confirm)) else {
+  guard staged.delete_confirm is Open(ChatDelete(confirm)) else {
     fail("the host's answer staged no confirmation")
   }
-  assert_true(confirm.key == key)
+  assert_true(
+    confirm.record is (HostChat(_, k) | ArchivedChat(_, k, _)) && k == key,
+  )
   assert_eq(confirm.title, "desktop-parent")
-  assert_true(confirm.target == LiveChat(checkout=Some(clean)))
+  assert_true(confirm.checkout == Some(clean))
   // The row stays listed until the host announces the deletion, and the
   // archived list is not this request's to refresh.
-  let (_, confirmed) = update(dispatch, ConfirmDeleteSession, staged)
+  let (_, confirmed) = update(
+    dispatch,
+    ConfirmDeleteSession(staged.delete_confirm),
+    staged,
+  )
   assert_true(confirmed.delete_confirm is Closed(_))
   assert_eq(confirmed.dev().sessions.length(), 2)
   assert_eq(confirmed.dev().archived_request_generation, 0)
@@ -17102,10 +16884,10 @@ test "deleting a live chat asks the host first and confirms what it reported" {
     DeleteChecked(key~, checkout=Some(dirty)),
     bubbled,
   )
-  guard refused.delete_confirm is Open(HostDelete(again)) else {
+  guard refused.delete_confirm is Open(ChatDelete(again)) else {
     fail("a refused delete staged no second confirmation")
   }
-  assert_true(again.target == LiveChat(checkout=Some(dirty)))
+  assert_true(again.checkout == Some(dirty))
   assert_true(refused.archive_confirm is None)
   // A later click overtakes an earlier question. The first chat's answer
   // opens nothing, whichever order the two arrive in, so a dialog never
@@ -17127,10 +16909,10 @@ test "deleting a live chat asks the host first and confirms what it reported" {
     DeleteChecked(key=other, checkout=None),
     late,
   )
-  guard current.delete_confirm is Open(HostDelete(latest)) else {
+  guard current.delete_confirm is Open(ChatDelete(latest)) else {
     fail("the latest question staged no confirmation")
   }
-  assert_true(latest.key == other)
+  assert_true(latest.record is HostChat(_, k) && k == other)
   let (_, stale) = update_dev(
     dispatch,
     DeleteChecked(key~, checkout=Some(dirty)),
@@ -17149,42 +16931,43 @@ test "deleting a live chat asks the host first and confirms what it reported" {
 
 ///|
 test "the delete confirmation states what the host reported" {
-  let body = (target : DeleteTarget) => {
+  let channel = @interop.ChannelId::Local
+  let key : ArchiveRecordKey = {
+    session: "desktop-parent",
+    workspace: channel.test_project(),
+  }
+  let body = (record : DeleteRecord, checkout : @protocol.CheckoutRemoval?) => {
     let confirm : DeleteConfirm = {
-      channel: @interop.ChannelId::Local,
-      key: {
-        session: "desktop-parent",
-        workspace: @interop.ChannelId::Local.test_project(),
-      },
+      record,
       title: "Fix the parser",
       project: true,
-      target,
+      checkout,
     }
     confirm.message()
   }
-  let plain = body(LiveChat(checkout=None))
+  let live = HostChat(channel, key)
+  let plain = body(live, None)
   assert_true(plain.contains("Fix the parser"))
   assert_true(plain.contains("Files and Git branches remain."))
   assert_false(plain.contains("worktree"))
-  assert_true(body(ArchivedChat(sessions=["desktop-parent"])) == plain)
+  assert_true(
+    body(ArchivedChat(channel, key, ["desktop-parent"]), None) == plain,
+  )
   let clean = body(
-    LiveChat(
-      checkout=Some({ worktree: "wt-1", dirty_paths: [], dirty_path_count: 0, }),
-    ),
+    live,
+    Some({ worktree: "wt-1", dirty_paths: [], dirty_path_count: 0, }),
   )
   assert_true(clean.contains("worktree"))
   assert_false(clean.contains("wt-1"))
   assert_true(clean.contains("ignored files"))
   assert_false(clean.contains("Uncommitted changes"))
-  let dirty = body(
-    LiveChat(
-      checkout=Some({
-        worktree: "wt-1",
-        dirty_paths: ["notes.txt", "todo.md"],
-        dirty_path_count: 5,
-      }),
-    ),
-  )
+  let checkout : @protocol.CheckoutRemoval = {
+    worktree: "wt-1",
+    dirty_paths: ["notes.txt", "todo.md"],
+    dirty_path_count: 5,
+  }
+  let dirty = body(live, Some(checkout))
+  assert_eq(body(CloudChat("account", "cloud"), Some(checkout)), dirty)
   assert_true(
     dirty.contains("Uncommitted, untracked, and ignored files will be lost."),
   )
@@ -17265,11 +17048,13 @@ test "archived deletion keeps same-id rows in other stores" {
     DeleteSession(@interop.ChannelId::Local, key, ArchivedRecord),
     model,
   )
-  guard staged.delete_confirm is Open(HostDelete(confirm)) else {
+  guard staged.delete_confirm is Open(ChatDelete(confirm)) else {
     fail("delete confirmation was not staged")
   }
-  assert_true(confirm.key == key)
-  guard confirm.target is ArchivedChat(sessions~) else {
+  assert_true(
+    confirm.record is (HostChat(_, k) | ArchivedChat(_, k, _)) && k == key,
+  )
+  guard confirm.record is ArchivedChat(_, _, sessions) else {
     fail("an archived row staged a live delete")
   }
   assert_eq(sessions, ["shared", "shared-sr-1"])

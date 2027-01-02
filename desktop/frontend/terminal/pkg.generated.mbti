@@ -24,7 +24,7 @@ type Command
 pub fn Command::close_active() -> Self
 pub fn Command::disconnect_cloud_account(account~ : String, epoch~ : Int32) -> Self
 pub fn Command::disconnect_host(channel~ : @interop.ChannelId) -> Self
-pub fn Command::retire_session(channel~ : @interop.ChannelId, session~ : String) -> Self
+pub fn Command::retire_session(channel~ : @pty.Connection, session~ : String) -> Self
 pub fn Command::reveal_command(shell~ : String) -> Self
 pub fn Command::run_command(target~ : Target, shell~ : String, command~ : String, on_screen? : Bool) -> Self
 pub fn Command::session_exited(channel~ : @pty.Connection, id~ : String, code~ : Int32) -> Self

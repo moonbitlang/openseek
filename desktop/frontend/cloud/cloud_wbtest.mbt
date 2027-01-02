@@ -581,7 +581,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   // Foreground refresh skips when deletions, metadata saves, or drafts exist.
   let (deleting, _, _) = update(
     listed,
-    Delete("session"),
+    Delete("session", Confirm(None)),
     emit,
     token="ts_fixture",
     navigation=0,
@@ -653,7 +653,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   let pre_delete_req = elapsed.list_request
   let (fenced_delete, _, _) = update(
     elapsed,
-    Delete("session"),
+    Delete("session", Confirm(None)),
     emit,
     token="ts_fixture",
     navigation=0,
@@ -690,7 +690,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   assert_true(mandatory_refresh.list_status is Refreshing)
   let (delete_keeps_mandatory, _, _) = update(
     mandatory_refresh,
-    Delete("session-b"),
+    Delete("session-b", Confirm(None)),
     emit,
     token="ts_fixture",
     navigation=0,

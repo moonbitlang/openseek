@@ -140,9 +140,7 @@ test "chat banners restore archived conversations and link scheduled sessions to
   assert_true(banner.fields["kind"] is String("archived"))
   assert_true(
     banner.form.resolve("restore", None)
-    is Some(
-      CloudAction(@cloud.Edit(session="cloud-a", edit=Archive(false), ..)),
-    ),
+    is Some(SetArchived(Cloud(session="cloud-a", ..), false)),
   )
   let host = test_model()
   let archived = host.replace_conversation({
@@ -151,7 +149,9 @@ test "chat banners restore archived conversations and link scheduled sessions to
   })
   assert_true(
     archived.native_chat_banner().unwrap().form.resolve("restore", None)
-    is Some(UnarchiveSession(Local, "desktop-test")),
+    is Some(
+      SetArchived(Host({ channel: Local, session: "desktop-test", }), false),
+    ),
   )
   let scheduled = { ..host.active(), session_id: "scheduled-task", }
   let model = {

@@ -538,12 +538,7 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
   let (_, retired_bg) = update(
     emit,
     callbacks,
-    External(
-      Command::retire_session(
-        channel=@interop.ChannelId::Local,
-        session="missing",
-      ),
-    ),
+    External(Command::retire_session(channel=Host(Local), session="missing")),
     both_running,
     open_sync(other_ctx),
   )
@@ -683,6 +678,34 @@ fn start_command(
     input,
   )
   started
+}
+
+///|
+test "checkout loss retires a reusable Cloud shell without stopping a running command" {
+  let (_, callbacks, _, emit) = command_fixture("cloud")
+  let target = Target::cloud(
+    account="user",
+    session="session",
+    ready=true,
+    epoch=1,
+  )
+  let input = open_sync(target)
+  let (shell, _) = sync(emit, State::empty(), input)
+  let state = start_command(shell, emit, callbacks, input, "one", "make")
+  let running = {
+    ..state,
+    tabs: state.tabs.map(tab => {
+      ..tab,
+      phase: Running(test_session(target.channel, tab.key)),
+    }),
+  }
+  assert_eq(running.tabs.length(), 2)
+  let (_, retired) = running.retire_session(
+    emit,
+    target.channel,
+    target.session,
+  )
+  assert_true(retired.tabs is [{ command: Some({ shell: "one", .. }), .. }])
 }
 
 ///|

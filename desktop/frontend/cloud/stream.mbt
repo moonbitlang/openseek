@@ -57,6 +57,13 @@ pub fn subscriptions(
   }
   let subscriptions = []
   for id, conversation in state.conversations {
+    conversation.each_unsent((target, phase) => {
+      if phase is Preparing(draft, files) {
+        subscriptions.push(
+          upload(state.epoch, id, target, draft, files, token, emit),
+        )
+      }
+    })
     if !state.is_draft(id) &&
       (selected == Some(id) || conversation.needs_observation()) &&
       !state.is_archived(id) &&

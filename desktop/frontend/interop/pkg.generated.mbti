@@ -8,7 +8,6 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
-  "moonbitlang/moonbit365_workspace/types",
   "openseek_desktop/commands",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
@@ -43,6 +42,8 @@ pub fn current_host_transport(ChannelId) -> HostTransport?
 
 pub fn current_ssh_epoch(ChannelId) -> Int32?
 
+pub fn discard_changes(@moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval) -> Bool
+
 pub fn ensure_pdf_stream_iteration() -> Unit
 
 pub async fn[T] in_ordered_lane(String, async () -> T) -> T
@@ -76,6 +77,8 @@ pub fn session_command_lane(ChannelId, String) -> String
 pub fn set_ssh_epoch(ChannelId, Int32?) -> Unit
 
 pub fn viewport_width() -> Int32?
+
+pub fn worktree_rows(Array[@moonbitlang/moonbit365_workspace/worktree/types.WorktreeInfo], resolve? : (String) -> @common.Uri?) -> Array[WorktreeRow]
 
 pub fn ws_close(ChannelId) -> Unit
 
@@ -146,7 +149,7 @@ pub(all) struct ConversationKey {
 #derive(Eq)
 pub(all) enum Destination {
   Independent
-  ExistingProject(@types.ProjectId)
+  ExistingProject(@moonbitlang/moonbit365_workspace/types.ProjectId)
 }
 pub fn Destination::initial_location(Self, fresh? : Bool) -> SessionLocation
 
@@ -170,15 +173,37 @@ pub fn RpcSession::close(Self) -> Unit
 pub fn RpcSession::receive(Self, @js.Value, (@protocol.Notification) -> Unit) -> Unit
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] RpcSession::request(Self, @commands.Command[Payload, Reply], Payload) -> Reply
 
+#derive(Eq)
+pub(all) enum SessionDeletion {
+  Preview
+  Confirm(@moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval?)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum SessionLocation {
-  Known(@types.Location)
-  Unresolved(@types.ProjectId?)
+  Known(@moonbitlang/moonbit365_workspace/types.Location)
+  Unresolved(@moonbitlang/moonbit365_workspace/types.ProjectId?)
 }
 pub fn SessionLocation::destination(Self) -> Destination?
 pub fn SessionLocation::is_independent(Self) -> Bool
-pub fn SessionLocation::project_id(Self) -> @types.ProjectId?
+pub fn SessionLocation::project_id(Self) -> @moonbitlang/moonbit365_workspace/types.ProjectId?
 pub fn SessionLocation::worktree_name(Self) -> String?
+
+#derive(Eq)
+pub(all) struct WorkspaceWorktrees {
+  rows : Array[WorktreeRow]
+  generation : Int32
+}
+pub fn WorkspaceWorktrees::binding(Self, String, SessionLocation) -> WorktreeRow?
+pub fn WorkspaceWorktrees::row(Self, String) -> WorktreeRow?
+
+#derive(Eq)
+pub(all) struct WorktreeRow {
+  name : String
+  sessions : Array[String]
+  path : @common.Uri?
+  present : Bool
+}
 
 // Type aliases
 

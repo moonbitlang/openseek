@@ -1635,6 +1635,14 @@ test "composer detaches in-flight submitted draft preserves duplicate follow-up 
     Msg::test_emit(),
     Action::test_emit(),
   )
+  // A checkout refusal revokes file access until repair. Neither transition
+  // may reset the editor or lose the detached message.
+  let unavailable = { ..base, workspace: None, }
+  let blocked = typed_followup.active(unavailable)
+  let recovered = blocked.reconciled(base)
+  assert_eq(recovered.draft.task, "Send me now\n\nFollow-up thought")
+  assert_eq(recovered.attachment_requests.length(), 1)
+  assert_eq(recovered.draft.images, [image])
   let (after_uncertain_failure, _) = typed_followup.update(
     base,
     EntriesChanged,

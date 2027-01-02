@@ -268,7 +268,7 @@ pub(all) enum ShellAvailability {
 /// The filesystem placement a conversation exposes to the composer.
 ///
 /// Project, worktree, and live Cloud conversations share one concrete
-/// directory for file/symbol indexing and attachment uploads. Independent Host
+/// directory for file and symbol indexing. Independent Host
 /// conversations authorize their standalone `store` for attachments immediately
 /// while exposing `directory` only once the host has allocated that session's
 /// folder on disk.
@@ -289,8 +289,12 @@ pub fn Input::root(self : Input) -> @common.Uri? {
 }
 
 ///|
-/// The workspace URI authorized for preparing and importing attachments.
+/// Host attachment staging is scoped to a workspace. Cloud staging is
+/// scoped to the conversation and does not require filesystem access.
 pub fn Input::attachment_workspace(self : Input) -> @common.Uri? {
+  if self.identity.owner is @interop.Cloud(..) {
+    return None
+  }
   match self.workspace {
     Some(Directory(root)) => Some(root)
     Some(Independent(store~, ..)) => Some(store)

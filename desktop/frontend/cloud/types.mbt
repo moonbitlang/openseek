@@ -53,6 +53,7 @@ pub(all) struct Event {
 /// editable drafts, their revisions, and delivery acknowledgement.
 #derive(Eq)
 pub struct Submission {
+  phase : InputPhase
   content : @wire.Content
   // The submitted draft as seen by its author while files and history arrive.
   preview : @composer.Draft
@@ -157,7 +158,6 @@ pub(all) struct Conversation {
   // Clear only when that input is admitted, not when its send fails.
   initial_submission : @composer.Draft?
   initial_attachments : Array[@protocol.AttachmentSource]
-  uploads : Array[UploadedAttachment]
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
   admitted_prompts : Array[AdmittedPrompt]
@@ -165,6 +165,7 @@ pub(all) struct Conversation {
   // One command waiting for session creation or the first SSE snapshot.
   client_tools_ready : Bool
   outgoing : PendingCommand?
+  checkout_version : Int32
   stream : StreamLease?
   questions : @user_questions.Model
   control : ControlState?
@@ -229,13 +230,13 @@ fn Conversation::empty() -> Conversation {
     submission_sequence: 0,
     initial_submission: None,
     initial_attachments: [],
-    uploads: [],
     shell_commands: [],
     pending: None,
     admitted_prompts: [],
     admitted_steers: [],
     client_tools_ready: false,
     outgoing: None,
+    checkout_version: 0,
     stream: None,
     questions: @user_questions.Model(),
     control: None,
@@ -360,6 +361,8 @@ pub(all) struct State {
   allow_shell : Bool?
   list_status : SessionListStatus
   deletions : Map[String, Int32]
+  worktrees : Map[@workspace.ProjectId, @interop.WorkspaceWorktrees]
+  worktree_requests : Map[Int32, (@workspace.ProjectId, WorktreeRequest)]
   metadata_saves : Map[String, MetadataSave]
   retired : Array[String]
   creation : Creation?
@@ -389,6 +392,8 @@ pub fn State::empty() -> State {
     allow_shell: None,
     list_status: Idle,
     deletions: {},
+    worktrees: {},
+    worktree_requests: {},
     metadata_saves: {},
     retired: [],
     creation: None,
@@ -412,16 +417,22 @@ pub(all) enum Msg {
   ChangeProject(String, ProjectChange)
   ProjectReply(Int32, Int32, Result[ProjectOutcome, Failure])
   Open(String)
-  Delete(String)
+  RepairWorktree(String)
+  CheckoutLoaded(Int32, Int32, Result[Array[@interop.WorktreeRow], Failure])
+  DeleteChecked(Int32, String, Int32, @protocol.CheckoutRemoval?)
+  Delete(String, @interop.SessionDeletion)
   Deleted(Int32, String, Int32)
   DeletedInAnotherTab(Int32, String)
   DeleteFailed(Int32, String, Int32, Failure)
   Edit(account~ : String, session~ : String, edit~ : SessionEdit)
+  DiscardAndArchive(account~ : String, session~ : String)
+  ArchiveRefused(Int32, String, Int32, @protocol.ArchiveNeedsForceReply)
   Edited(Int32, String, Int32)
   EditFailed(Int32, String, Int32, Failure)
   Submit(@interop.ConversationIdentity, @composer.Draft)
   TerminalRequested(@interop.ConversationIdentity, @composer.ShellCommand?)
   TerminalReady(Int32, String, @composer.ShellCommand?)
+  TerminalFailed(Int32, @composer.ShellCommand?, Failure)
   SubmitAttachments(
     @interop.ConversationIdentity,
     @composer.Draft,
@@ -462,25 +473,14 @@ pub(all) enum Msg {
   ControlAction(@interop.ConversationIdentity, @composer.Action)
   CommandFinished(Int32, String, String, @wire.Command, ControlResult)
   CommandFailed(Int32, String, String, @wire.Command, Failure)
-  ControlAttachmentStored(
-    Int32,
-    String,
-    String,
-    String,
-    @protocol.AttachmentSource,
-    String,
-  )
-  ControlPrepared(Int32, String, String, String, @composer.Draft, @wire.Content)
   ControlChecked(Int32, String, String, ControlSnapshot)
   ControlFinished(Int32, String, String, String, ControlResult)
   ControlFailed(Int32, String, String, String, Failure)
-  ControlPreparationFailed(Int32, String, String, String, Failure)
   StreamEvent(Int32, String, Int32, Event)
   SendAccepted(Int32, String, Int32)
   SendFailed(Int32, String, Int32, Failure)
-  AttachmentStored(Int32, String, Int32, @protocol.AttachmentSource, String)
-  MessagePrepared(Int32, String, Int32, @composer.Draft, @wire.Content)
   Poll(Int32, String, Int32)
+  InputPrepared(Int32, String, SubmissionTarget, Result[@wire.Content, Failure])
 }
 
 ///|

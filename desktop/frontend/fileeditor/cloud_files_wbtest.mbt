@@ -5,6 +5,7 @@ fn cloud_ctx(account : String, session : String, epoch : Int32) -> Ctx {
     owner: @interop.Cloud(account~, session~),
     placement: None,
     cloud_files: Some({ epoch, token: "fixture-token", }),
+    cloud_artifacts: Some({ epoch, token: "fixture-token", }),
   }
 }
 
@@ -297,4 +298,31 @@ test "Cloud notice refreshes and stale activations show loading without changing
     )
     assert_true(activated.docs.get(path) is Some({ state: TabLoading, .. }))
   }
+}
+
+///|
+test "losing a checkout retires workspace content but keeps the open session artifact" {
+  let ctx = cloud_ctx("account", "session", 1)
+  let artifact = @resource.join_relative(
+    ctx.cloud_artifact_root().unwrap(),
+    Relative("report.html"),
+  )
+  let source = ctx.resource(Relative("main.mbt")).unwrap()
+  let ctx = {
+    ..ctx,
+    open_files: [artifact, source],
+    active_file: Some(artifact),
+    panel_open: true,
+  }
+  let (state, _) = sync(test_emit(), State::empty(), ctx)
+  let report = loaded_doc("report.html")
+  let state = {
+    ..state,
+    docs: Map([(artifact, report), (source, loaded_doc("main.mbt"))]),
+  }
+  let (missing, _) = sync(test_emit(), state, { ..ctx, cloud_files: None, })
+  assert_true(missing.docs.get(artifact) == Some(report))
+  let (repaired, _) = sync(test_emit(), missing, ctx)
+  assert_true(repaired.docs.get(artifact) == Some(report))
+  assert_true(missing.docs.get(source) is Some({ state: TabLoading, .. }))
 }

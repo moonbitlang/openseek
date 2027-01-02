@@ -16,19 +16,12 @@ fn Model::quick_open_scope(self : Model) -> @quick_open.Scope? {
   if self.cloud_selected() {
     guard self.cloud_identity()
       is Some(@interop.Cloud(account~, session~) as owner) &&
-      self.cloud.user_id == Some(account) &&
-      self.account is Some(credentials) &&
-      credentials.user.user_id == account &&
+      self.cloud_workspace_access(account, session) is Some(access) &&
       @resource.cloud_root(@cloud_client.cloud_origin, account, session)
       is Some(root) else {
       return None
     }
-    return Some(
-      @quick_open.Scope::cloud(owner~, root~, access={
-        token: credentials.token,
-        epoch: self.cloud.epoch,
-      }),
-    )
+    return Some(@quick_open.Scope::cloud(owner~, root~, access~))
   }
   guard self.active_checkout() is Some(active) else { return None }
   Some(

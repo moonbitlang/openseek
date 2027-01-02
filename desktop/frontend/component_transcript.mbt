@@ -285,6 +285,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       minimal=self.display.minimal_transcript,
       source=OpenSeek,
       cloud_account=account,
+      cloud_workspace?=self.cloud.workspace_version(session),
       cloud_access?=self.account
         .filter(auth => auth.user.user_id == account)
         .map(auth => { token: auth.token, epoch: self.cloud.epoch, }),

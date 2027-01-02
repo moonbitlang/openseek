@@ -87,10 +87,33 @@ fn reconcile_terminal_lifecycle(
       )
     }
   }
+  // A single list reply can retire background shells sharing this directory.
+  if next_cloud is Some(access) &&
+    !physical_equal(previous.cloud.worktrees, model.cloud.worktrees) {
+    for session, _ in previous.cloud.conversations {
+      if model.cloud.checkout_missing(session) &&
+        !previous.cloud.checkout_missing(session) {
+        commands.push(
+          dispatch(
+            TerminalCommand(
+              @terminal.Command::retire_session(
+                channel=Cloud(
+                  account=access.account,
+                  session~,
+                  epoch=access.epoch,
+                ),
+                session~,
+              ),
+            ),
+          ),
+        )
+      }
+    }
+  }
   let prev_target = terminal_target(previous)
   let next_target = terminal_target(model)
   if next_target.placement is Some(@interop.MissingWorktree(..)) &&
-    next_target.channel is @pty.Host(channel) &&
+    next_target.channel is @pty.Host(_) &&
     (
       prev_target.channel != next_target.channel ||
       prev_target.session != next_target.session ||
@@ -100,7 +123,7 @@ fn reconcile_terminal_lifecycle(
       dispatch(
         TerminalCommand(
           @terminal.Command::retire_session(
-            channel~,
+            channel=next_target.channel,
             session=next_target.session,
           ),
         ),
@@ -178,12 +201,7 @@ fn Model::terminal_target_for(
       )
     }
     @interop.Cloud(account~, session~) => {
-      let ready = self.cloud_draft_identity() != Some(owner) &&
-        self.cloud_account() == Some(account) &&
-        self.cloud.user_id == Some(account) &&
-        self.cloud.conversations.contains(session) &&
-        self.cloud.can_compose(session) &&
-        !self.cloud.retired.contains(session)
+      let ready = self.cloud_terminal_ready(account, session)
       Some(
         @terminal.Target::cloud(
           account~,
@@ -194,6 +212,18 @@ fn Model::terminal_target_for(
       )
     }
   }
+}
+
+///|
+fn Model::cloud_terminal_ready(
+  self : Model,
+  account : String,
+  session : String,
+) -> Bool {
+  self.cloud_draft_identity() != Some(@interop.Cloud(account~, session~)) &&
+  self.cloud_workspace_access(account, session) is Some(_) &&
+  self.cloud.conversations.contains(session) &&
+  self.cloud.can_compose(session)
 }
 
 ///|

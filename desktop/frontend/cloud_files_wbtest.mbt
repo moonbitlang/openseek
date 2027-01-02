@@ -214,7 +214,7 @@ test "deleting an inactive Cloud session clears its documents and dock bookmarks
   }
   let (_, pending) = update(
     test_dispatch(),
-    CloudAction(@cloud.Delete("cloud-b")),
+    CloudAction(@cloud.Delete("cloud-b", Confirm(None))),
     model,
   )
   let (_, deleted) = update(

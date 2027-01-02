@@ -11,6 +11,180 @@ fn metadata_update(state : State, message : Msg) -> State {
 }
 
 ///|
+fn State::checkout_reply(
+  self : State,
+  result : Result[Array[@interop.WorktreeRow], Failure],
+  request~ : Int32 = self.sequence,
+) -> State {
+  metadata_update(self, CheckoutLoaded(self.epoch, request, result))
+}
+
+///|
+fn shared_checkout_state() -> State {
+  let initial = deletion_state()
+  let row = {
+    ..initial.sessions[0],
+    location: Known(
+      Worktree(@workspace.ProjectId("project"), @workspace.WorktreeId("wt-1")),
+    ),
+  }
+  let tree : @interop.WorktreeRow = {
+    name: "wt-1",
+    present: true,
+    path: None,
+    sessions: ["a", "b"],
+  }
+  {
+    ..initial,
+    sessions: [row, { ..row, id: "b", }],
+    worktrees: Map([
+      (@workspace.ProjectId("project"), { rows: [tree], generation: 0, }),
+    ]),
+  }
+}
+
+///|
+test "a checkout lost before send is rechecked without retrying the command" {
+  let ready = shared_checkout_state()
+  let tree = ready.worktrees[@workspace.ProjectId("project")].rows[0]
+  let owner = @interop.Cloud(account="fixture", session="a")
+  let sending = metadata_update(
+    ready,
+    Submit(owner, { task: "Draft", images: [], mentions: [], }),
+  )
+  assert_true(sending.conversations["a"].sending)
+  let request = sending.conversations["a"].send_request
+  let checking = metadata_update(
+    sending,
+    SendFailed(2, "a", request, WorktreeUnavailable),
+  )
+  assert_false(checking.can_launch("a"))
+  assert_false(checking.can_launch("b"))
+  let missing = checking.checkout_reply(Ok([{ ..tree, present: false, }]))
+  assert_true(missing.checkout_missing("a"))
+  assert_true(missing.checkout_missing("b"))
+  let running = missing.replace("a", {
+    ..missing.conversations["a"],
+    shell_commands: [{ id: "shell", command: "sleep 30", }],
+  })
+  assert_false(running.can_edit("a", Archive(true)))
+  assert_true(metadata_update(running, RepairWorktree("a")) == running)
+  assert_true(missing.conversations["a"].outgoing is None)
+  let repair = metadata_update(missing, RepairWorktree("a"))
+  let unrelated = repair.checkout_reply(Ok([{ ..tree, sessions: ["b"], }]))
+  assert_true(unrelated.checkout_missing("a"))
+  let retry = repair.checkout_reply(Err(Unreachable))
+  assert_true(retry.checkout_missing("a"))
+  assert_true(
+    metadata_update(retry, RepairWorktree("a")).sequence > retry.sequence,
+  )
+}
+
+///|
+test "a newer shared registry recovers a failed lookup and fences older replies" {
+  let initial = shared_checkout_state()
+  let rows = initial.worktrees[@workspace.ProjectId("project")].rows
+  let earlier = metadata_update(initial, Open("a"))
+  let later = metadata_update(earlier, Open("b"))
+  let updated = later.checkout_reply(Ok(rows))
+  let stale = updated.checkout_reply(
+    Ok([{ ..rows[0], present: false, }]),
+    request=earlier.sequence,
+  )
+  assert_true(stale.can_launch("a") && stale.can_launch("b"))
+  let reading = metadata_update(stale, Open("a"))
+  let failed = reading.checkout_reply(Ok([]))
+  assert_false(failed.can_launch("a"))
+  assert_false(failed.checkout_missing("a"))
+  assert_true(failed.can_launch("b"))
+  let recheck = metadata_update(failed, Open("b"))
+  let recovered = recheck.checkout_reply(Ok(rows))
+  assert_true(recovered.can_launch("a"))
+}
+
+///|
+test "unknown location never grants a deep link permission to launch" {
+  let initial = shared_checkout_state()
+  let unlisted = { ..initial, sessions: [], }
+  assert_false(unlisted.can_launch("a"))
+  let cached = {
+    ..unlisted,
+    cached_sessions: [{ ..initial.sessions[0], location: Unresolved(None), }],
+  }
+  assert_false(cached.can_launch("a"))
+  assert_false(cached.checkout_missing("a"))
+}
+
+///|
+test "opening a session supersedes a background read and a repair supersedes both" {
+  let state = shared_checkout_state()
+  let row = state.worktrees[@workspace.ProjectId("project")].rows[0]
+  let refresh = (s : State) => {
+    s.load_checkout("a", Some("fixture"), _ => @cmd.none, reason=Refresh).0
+  }
+  let background = refresh(state)
+  assert_true(background.can_launch("a"))
+  let opened = metadata_update(background, Open("a"))
+  assert_false(
+    opened
+    .checkout_reply(Ok([row]), request=background.sequence)
+    .can_launch("a"),
+  )
+  let missing = opened.checkout_reply(Ok([{ ..row, present: false, }]))
+  let checking = refresh(missing)
+  let repaired = metadata_update(checking, RepairWorktree("a")).checkout_reply(
+    Ok([row]),
+  )
+  assert_true(
+    repaired.checkout_reply(Err(Unreachable), request=checking.sequence) ==
+    repaired,
+  )
+  assert_true(repaired.can_launch("a"))
+}
+
+///|
+test "an overlapping project read cannot hide a successful repair" {
+  let state = shared_checkout_state()
+  let row = state.worktrees[@workspace.ProjectId("project")].rows[0]
+  let absent = Ok([{ ..row, present: false, }])
+  let opening = metadata_update(state, Open("a"))
+  let missing = opening.checkout_reply(absent)
+  let repair = metadata_update(missing, RepairWorktree("a"))
+  let another = metadata_update(repair, Open("b"))
+  let older = another.checkout_reply(absent)
+  let restored = older.checkout_reply(Ok([row]), request=repair.sequence)
+  assert_true(restored.can_launch("a") && restored.can_launch("b"))
+  let first = another.checkout_reply(Ok([row]), request=repair.sequence)
+  let late = first.checkout_reply(absent, request=another.sequence)
+  assert_true(late.can_launch("a") && late.can_launch("b"))
+}
+
+///|
+test "a prompt waiting for client tools is returned to the draft when the checkout disappears" {
+  let initial = shared_checkout_state()
+  let (held, _, _) = update(
+    initial,
+    Submit(@interop.Cloud(account="fixture", session="a"), {
+      task: "Draft",
+      images: [],
+      mentions: [],
+    }),
+    _ => @cmd.none,
+    token="fixture",
+    navigation=0,
+    client_tools=true,
+  )
+  assert_true(held.conversations["a"].outgoing is Some(_))
+  let tree = initial.worktrees[@workspace.ProjectId("project")].rows[0]
+  let opening = metadata_update(held, Open("b"))
+  let missing = opening.checkout_reply(Ok([{ ..tree, present: false, }]))
+  assert_true(missing.conversations["a"].outgoing is None)
+  let after = metadata_update(missing, ClientToolsReady(2, "a", true)).conversations["a"]
+  assert_false(after.sending)
+  assert_true(after.pending is None && after.outgoing is None)
+}
+
+///|
 test "Cloud metadata codecs preserve false and reject malformed archive flags" {
   let base : Json = {
     "id": "a",
@@ -170,7 +344,7 @@ test "metadata actions reject stale accounts, blank titles and pending deletions
     ] {
     assert_true(metadata_update(initial, message) == initial)
   }
-  let deleting = metadata_update(initial, Delete("a"))
+  let deleting = metadata_update(initial, Delete("a", Confirm(None)))
   assert_true(
     metadata_update(
       deleting,
@@ -191,10 +365,8 @@ test "archive and restore block sending until the owning PATCH completes" {
   }
   assert_true(initial.can_send("a"))
   let unknown = { ..initial, sessions: [], }
-  assert_true(unknown.can_send("a"))
-  assert_true(
-    metadata_update(unknown, Submit(owner, draft)).conversations["a"].sending,
-  )
+  assert_false(unknown.can_send("a"))
+  assert_true(metadata_update(unknown, Submit(owner, draft)) == unknown)
   let pending = metadata_update(
     initial,
     Edit(account="fixture", session="a", edit=Archive(true)),
@@ -596,4 +768,55 @@ test "approval mode saves only between turns and holds sending until saved" {
 /// The approval mode the catalog stores for `id`; its next turn starts with it.
 fn stored_approval(state : State, id : String) -> String {
   state.sessions.iter().find_first(session => session.id == id).unwrap().approval
+}
+
+///|
+test "a late repair never replaces another worktree in the same project" {
+  let state = shared_checkout_state()
+  let project = @workspace.ProjectId("project")
+  let a : @interop.WorktreeRow = {
+    name: "wt-1",
+    present: false,
+    path: None,
+    sessions: ["a"],
+  }
+  let b = { ..a, name: "wt-2", sessions: ["b"], present: true, }
+  let state = {
+    ..state,
+    sessions: [
+      state.sessions[0],
+      {
+        ..state.sessions[1],
+        location: Known(Worktree(project, @workspace.WorktreeId("wt-2"))),
+      },
+    ],
+  }
+  let read = metadata_update(state, Open("a"))
+  let missing = read.checkout_reply(Ok([a, b]))
+  let repair = metadata_update(missing, RepairWorktree("a"))
+  let reading = metadata_update(repair, Open("b"))
+  let newer = reading.checkout_reply(Ok([a, { ..b, present: false, }]))
+  let restored = newer.checkout_reply(
+    Ok([{ ..a, present: true, }, b]),
+    request=repair.sequence,
+  )
+  assert_true(restored.can_launch("a"))
+  assert_true(restored.checkout_missing("b"))
+}
+
+///|
+test "a superseded project read cannot suppress a check after refusal" {
+  let state = shared_checkout_state()
+  let rows = state.worktrees[@workspace.ProjectId("project")].rows
+  let earlier = metadata_update(state, Open("a"))
+  let later = metadata_update(earlier, Open("b"))
+  let ready = later.checkout_reply(Ok(rows))
+  let (checking, _) = ready.load_checkout(
+    "a",
+    Some("token"),
+    _ => @cmd.none,
+    reason=Refused,
+  )
+  assert_true(checking.sequence > ready.sequence)
+  assert_false(checking.can_launch("a"))
 }
