@@ -1767,3 +1767,89 @@ async test "a stated context window decides the ceiling" {
     assert_eq(summary_before_terminal(result).content(), "CEILING-SUMMARY")
   }
 }
+
+///|
+async test "hard-ceiling skipped malformed tool call projects valid JSON into the checkpoint request" {
+  let malformed_raw = "{\"kind\":\"review\":"
+  let hard_ceiling_sse = {
+    let chunk : Json = {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_bad_ceiling",
+                "type": "function",
+                "function": { "name": "probe", "arguments": malformed_raw },
+              },
+            ],
+          },
+        },
+      ],
+      "usage": {
+        "prompt_tokens": 899_000,
+        "completion_tokens": 1_000,
+        "total_tokens": 900_000,
+      },
+    }
+    chunk.stringify()
+  }
+  @async.with_task_group() <| group => {
+    let checkpoint_requests : Array[Json] = []
+    let mut main_step = 0
+    let handle = request => {
+      if is_checkpoint_request(request) {
+        checkpoint_requests.push(request)
+        Body(checkpoint_body("CEILING-REPAIRED"))
+      } else {
+        main_step += 1
+        Sse(hard_ceiling_sse)
+      }
+    }
+    guard auto_compact_test_server(group, handle) is Some(url) else { return }
+    let session = @agent_session.Session(
+      SessionId("hard-ceiling-malformed"),
+      system_prompt="system",
+    )
+    let result = @agent.run_turn_in_scope(
+      runtime=AgentRuntime(),
+      scope=AgentTaskScope(group),
+      api_key="test-key",
+      model=Deepseek(V4Flash),
+      session~,
+      content=Content([Text("hit ceiling with bad args")]),
+      append_item=(session, item) => session.append(item),
+      api_url=url,
+      max_context_continuations=0,
+      tools=probe_tools(["unused"]),
+    )
+    assert_eq(main_step, 1)
+    assert_eq(checkpoint_requests.length(), 1)
+    guard checkpoint_requests[0] is { "messages": Array(messages), .. } else {
+      fail("expected checkpoint request messages")
+    }
+    assert_true(
+      messages.any(msg => {
+        msg
+        is {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "call_bad_ceiling",
+              "function": { "name": "probe", "arguments": "{}", .. },
+              ..
+            },
+          ],
+          ..
+        }
+      }),
+    )
+    assert_false(checkpoint_requests[0].stringify().contains(malformed_raw))
+    guard result.events()[1].item() is Assistant(durable) else {
+      fail("expected durable assistant event")
+    }
+    assert_eq(durable.tool_calls()[0].arguments, malformed_raw)
+    assert_eq(summary_before_terminal(result).content(), "CEILING-REPAIRED")
+  }
+}

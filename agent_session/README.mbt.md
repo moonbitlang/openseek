@@ -241,7 +241,9 @@ compaction rules are applied:
 - The first message is always the stored system prompt.
 - `User` and `Runtime` events become user messages.
 - `Assistant` events preserve visible content, reasoning content, and native
-  tool calls.
+  tool calls; tool-call arguments that parse as a JSON object pass through
+  byte-for-byte unchanged, while malformed or non-object arguments are projected
+  as `"{}"` (raw durable events stay untouched).
 - `Tool` events are emitted only when they answer a pending assistant tool call.
 - `Terminal(Finished(...))` becomes a final assistant message when non-empty,
   unless it repeats the immediately preceding Assistant message.

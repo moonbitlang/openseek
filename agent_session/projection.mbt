@@ -39,6 +39,47 @@ fn terminal_model_message(terminal : TurnTerminal) -> String? {
 }
 
 ///|
+/// Ensure a historical tool-call argument string is a valid JSON object for
+/// model replay. Valid JSON objects pass through byte-for-byte unchanged so
+/// prompt-cache prefixes stay intact; malformed or non-object JSON becomes
+/// `"{}"` so strict providers do not reject assistant history with HTTP 400.
+fn normalize_history_tool_call_arguments(arguments : String) -> String {
+  let parsed = @json.parse(arguments) catch { _ => return "{}" }
+  match parsed {
+    Object(_) => arguments
+    _ => "{}"
+  }
+}
+
+///|
+/// Project this durable assistant message into the model-facing `ChatMessage`
+/// representation.
+///
+/// Visible text, reasoning content, call ids, names, and order are preserved.
+/// Tool-call arguments that parse as a JSON object pass through byte-for-byte
+/// unchanged; malformed or non-object arguments are replaced with `"{}"` so
+/// model history remains valid without mutating the durable log.
+pub fn AssistantMessage::to_chat_message(
+  self : AssistantMessage,
+) -> @deepseek.ChatMessage {
+  let tool_calls : Array[@deepseek.ToolCall] = [
+    for call in self.tool_calls => {
+      ToolCall(
+        id=call.id,
+        name=call.name,
+        arguments=normalize_history_tool_call_arguments(call.arguments),
+      )
+    }
+  ]
+  ChatMessage(
+    Assistant,
+    content=[Text(self.content)],
+    tool_calls~,
+    reasoning_content?=self.reasoning_content,
+  )
+}
+
+///|
 fn append_item_message(
   item : SessionItem,
   messages : Array[@deepseek.ChatMessage],
@@ -55,15 +96,7 @@ fn append_item_message(
       messages.push(
         ChatMessage(User, content=[Text(summary_model_content(summary))]),
       )
-    Assistant(message) =>
-      messages.push(
-        ChatMessage(
-          Assistant,
-          content=[Text(message.content())],
-          tool_calls=message.tool_calls(),
-          reasoning_content?=message.reasoning_content(),
-        ),
-      )
+    Assistant(message) => messages.push(message.to_chat_message())
     Tool(result) =>
       messages.push(
         ChatMessage(
@@ -131,7 +164,9 @@ fn is_covered_by_later_summary(
 /// - events covered by a later `Summary` are skipped;
 /// - `User`, `Runtime`, and `Summary` become user-role messages; a summary is
 ///   emitted where its covered range starts, not where it was appended;
-/// - `Assistant` preserves visible content, tool calls, and reasoning content;
+/// - `Assistant` preserves visible content, reasoning content, and tool calls,
+///   normalizing malformed or non-object tool-call arguments to `"{}"` while
+///   leaving valid JSON objects byte-for-byte unchanged;
 /// - `Tool` is emitted only when it answers a pending assistant tool call;
 /// - pending tool calls are closed with synthetic tool-error messages before a
 ///   non-tool event or at the end of projection;

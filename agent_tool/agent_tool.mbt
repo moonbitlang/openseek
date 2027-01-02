@@ -17,13 +17,32 @@ pub struct AgentToolCall {
 }
 
 ///|
+priv suberror InvalidToolCallArguments {
+  InvalidToolCallArguments(tool_name~ : String, detail~ : String)
+}
+
+///|
+impl Show for InvalidToolCallArguments with fn output(self, logger) {
+  let InvalidToolCallArguments(tool_name~, detail~) = self
+  if detail.is_empty() {
+    logger.write_string("\{tool_name} arguments are not valid JSON")
+  } else {
+    logger.write_string("\{tool_name} arguments are not valid JSON (\{detail})")
+  }
+}
+
+///|
 /// Parses a `@deepseek.ToolCall` into an `AgentToolCall`. Raises when the raw
 /// arguments string is not valid JSON.
 pub fn AgentToolCall::AgentToolCall(
   call : @deepseek.ToolCall,
 ) -> AgentToolCall raise {
   let arguments = @json.parse(call.arguments) catch {
-    _ => fail("\{call.name} arguments are not valid JSON")
+    error =>
+      raise InvalidToolCallArguments(
+        tool_name=call.name,
+        detail=error.to_string(),
+      )
   }
   { name: call.name, arguments, }
 }
