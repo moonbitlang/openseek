@@ -2579,9 +2579,11 @@ pub fn sync(
   }
   // Load as soon as the conversation has a concrete root: registered
   // projects and known worktrees can both load before a run.
+  // A failed listing stays idle until an explicit retry or workspace reset.
   if ctx.owner.session().is_empty() ||
     state.children.contains("") ||
-    state.loading.contains("") {
+    state.loading.contains("") ||
+    state.directory_errors.contains("") {
     return with_watch(dispatch, state, ctx, pending_cmd)
   }
   let loading = state.loading.copy()

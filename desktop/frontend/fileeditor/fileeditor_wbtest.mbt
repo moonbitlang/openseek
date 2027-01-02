@@ -79,3 +79,49 @@ test "PDF-only dock retains the watcher without opening text documents" {
   }
   assert_true(state.polled_files(remote) == [preview])
 }
+
+///|
+test "a failed root listing waits for an explicit retry or a new workspace" {
+  let emit = test_emit()
+  let ctx = test_ctx()
+  let root = @pathx.Relative::root()
+  let (loading, _) = sync(emit, State::empty(), ctx)
+  let ctx = { ..ctx, request_epoch: loading.request_epoch, }
+  assert_true(loading.loading.contains(root))
+  let (_, failed) = update(
+    emit,
+    DirFailed(
+      owner=ctx.owner,
+      epoch=ctx.request_epoch,
+      path=root,
+      message=Diagnostic("Offline"),
+    ),
+    loading,
+    ctx,
+  )
+  assert_false(failed.loading.contains(root))
+  assert_true(failed.directory_errors.contains(root))
+  let (idle, _) = sync(emit, failed, ctx)
+  assert_false(idle.loading.contains(root))
+  assert_true(idle.directory_errors.get(root) is Some(Diagnostic("Offline")))
+  let (_, retry) = update(emit, DirExpand(root), idle, ctx)
+  assert_true(retry.loading.contains(root))
+  let (_, loaded) = update(
+    emit,
+    DirLoaded(owner=ctx.owner, epoch=ctx.request_epoch, path=root, entries=[]),
+    retry,
+    ctx,
+  )
+  assert_true(loaded.children.contains(root))
+  assert_false(loaded.directory_errors.contains(root))
+  let other = {
+    ..ctx,
+    owner: @interop.Host({
+      channel: @interop.ChannelId::Local,
+      session: "another-session",
+    }),
+  }
+  let (switched, _) = sync(emit, idle, other)
+  assert_false(switched.directory_errors.contains(root))
+  assert_true(switched.loading.contains(root))
+}
